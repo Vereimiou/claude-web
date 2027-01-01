@@ -119,4 +119,4 @@ function createFolderBrowser(enabled, configured) {
   };
 }
 
-module.exports = { createFolderBrowser, createRoots };
+module.exports = { createFolderBrowser, createRoots, folderName, resolveFolder };

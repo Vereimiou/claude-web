@@ -35,7 +35,8 @@ const SHARE = (() => {
     throw new Error('--share-project 需要单个项目目录且不可解除远程限制');
   }
   const key = crypto.createHash('sha256').update(root).digest('hex').slice(0, 24);
-  return { root, key, geminiDir: '.gemini/claude-web/share-' + key };
+  return { root, key, geminiDir: '.gemini/claude-web/share-' + key,
+    allowProjectFull: argv['allow-project-full'] === true };
 })();
 const DATA_DIR = path.join(os.homedir(), '.claude-web', ...(SHARE ? ['shares', SHARE.key] : []));
 const CLAUDE_HOME = SHARE ? path.join(DATA_DIR, 'disabled') : process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');

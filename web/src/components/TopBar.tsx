@@ -1,9 +1,10 @@
 /* 顶栏：☰(移动端)、cwd、会话/模型元信息、状态 pill、成本 pill、设置按钮 */
-import { ChevronDown, Ellipsis, FolderOpen, LogOut, Menu, Moon, Power, Settings as SettingsIcon, Sun } from 'lucide-react';
+import { Ellipsis, FolderOpen, LogOut, Menu, Moon, Power, Settings as SettingsIcon, Sun } from 'lucide-react';
 import { DropdownMenu } from 'radix-ui';
 import { setState, useStore } from '@/lib/store';
 import { effortLabel, providerLabel } from '@/lib/providers';
 import { ProviderIcon } from '@/components/ProviderIcon';
+import { ProjectFiles } from '@/components/ProjectFiles';
 import { QuotaButton } from '@/components/QuotaButton';
 import { closeChatSSE, closeProcess } from '@/lib/stream';
 import { toggleTheme } from '@/lib/theme';
@@ -32,6 +33,7 @@ function formatCompactTokens(n: number): string {
 
 export function TopBar() {
   const cwd = useStore((s) => s.cwd);
+  const chatId = useStore(s => s.chatId);
   const sessionId = useStore((s) => s.sessionId);
   const modelId = useStore((s) => s.modelId);
   const specifiedModel = useStore((s) => s.settings.model);
@@ -50,6 +52,7 @@ export function TopBar() {
   const loggedOut = useStore(s => s.loginRequired);
   const showQuota = !!(boot?.quota && cli?.version && !loggedOut);
   const cookieAuth = boot?.cookieAuth;
+  const fileRoot = boot?.sharedProject ? boot.defaultCwd : cwd;
 
   const logout = async () => {
     setState({ loginRequired: true });
@@ -110,25 +113,22 @@ export function TopBar() {
           <span className="lg:hidden truncate" title={cwd}>{folder}</span>
           <span className="hidden lg:inline truncate">{boot?.sharedProject || cwd || '未选择工作目录'}</span>
         </button>
-        <button type="button" className="block h-6 max-w-full text-left group"
-          title="选择模型" onClick={() => setState({ settingsOpen: true })}>
-          <span className="flex items-center gap-1 text-xs text-muted-foreground group-hover:text-foreground">
-            <ProviderIcon provider={provider} className="size-3.5 shrink-0" />
-            <span className="hidden lg:block truncate" title={metaBits}>{metaBits}</span>
-            {showQuota && status !== 'idle' ? (
-              <span className={cn('lg:hidden truncate', status === 'error' ? 'text-destructive' : waiting ? 'text-amber' : 'text-primary')}>
-                {waiting ? '等待审批' : STATUS_TEXT[status]}
-              </span>
-            ) : <span className={cn('lg:hidden truncate', ctxPct >= 85 && 'text-destructive')}>
-              <span className={cn(mobileDetails && 'max-sm:sr-only')}>{providerLabel[provider]}{mobileDetails && ' · '}</span>
-              {mobileDetails}
-            </span>}
-            <ChevronDown size={12} className="shrink-0" />
-          </span>
-        </button>
+        <div className="flex h-6 items-center gap-1 text-xs text-muted-foreground">
+          <ProviderIcon provider={provider} className="size-3.5 shrink-0" />
+          <span className="hidden lg:block truncate" title={metaBits}>{metaBits}</span>
+          {showQuota && status !== 'idle' ? (
+            <span className={cn('lg:hidden truncate', status === 'error' ? 'text-destructive' : waiting ? 'text-amber' : 'text-primary')}>
+              {waiting ? '等待审批' : STATUS_TEXT[status]}
+            </span>
+          ) : <span className={cn('lg:hidden truncate', ctxPct >= 85 && 'text-destructive')}>
+            <span className={cn(mobileDetails && 'max-sm:sr-only')}>{providerLabel[provider]}{mobileDetails && ' · '}</span>
+            {mobileDetails}
+          </span>}
+        </div>
       </div>
 
       <div className="flex items-center gap-1 lg:gap-2 shrink-0">
+        {boot?.projectFiles && !loggedOut && fileRoot && <ProjectFiles key={chatId + ':' + fileRoot} cwd={fileRoot} chatId={chatId} />}
         {showQuota && <QuotaButton key={provider} provider={provider} />}
         <span className={cn(
           'text-xs px-2 py-1 rounded-full border',

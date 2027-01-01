@@ -2,7 +2,8 @@
 /* Antigravity CLI 的 Agent Client Protocol (ACP v1)。CLI 自己负责文件和终端操作。 */
 const { configOption, antigravityVariant } = require('./model-options');
 const { SHARE } = require('./config');
-const modes = { manual: 'default', acceptEdits: 'accept-edits', plan: 'plan' };
+// 共享项目始终保留 CLI 的权限检查，只对符合下方条件的沙箱命令逐次作答。
+const modes = { manual: 'default', projectFull: 'default', acceptEdits: 'accept-edits', plan: 'plan' };
 
 const nonempty = value => typeof value === 'string' && !!value.trim();
 
@@ -69,6 +70,7 @@ async function configureModel(rpc, session, model, effort) {
 function antigravity(ctx) {
   const { rpc, approvals } = ctx;
   let sessionId;
+  let projectFull = false;
   let imagesSupported;
   let part = 0;
   let previous;
@@ -95,6 +97,7 @@ function antigravity(ctx) {
     if (modeId && session.modes?.currentModeId !== modeId) {
       await rpc.call('session/set_mode', { sessionId, modeId });
     }
+    projectFull = SHARE?.allowProjectFull && permissionMode === 'projectFull';
     return { id: sessionId, ...await configureModel(rpc, { ...session, sessionId }, model, effort) };
   }
 
@@ -154,7 +157,7 @@ function antigravity(ctx) {
     if (SHARE && !(call?.kind === 'execute' && call.name === 'run_command'
         && call.rawInput?.BypassSandbox === false && call.args?.BypassSandbox === false
         && call.args.CommandLine === call.rawInput.CommandLine && nonempty(call.rawInput.CommandLine))) {
-      // 项目内的读写由 CLI 直接处理。访客只能确认明确在沙箱内运行的命令。
+      // 项目内的读写由 CLI 直接处理。越界、缺少沙箱标记或参数不一致时一律拒绝。
       answer(no);
       ctx.notice?.('共享项目不允许额外授权，已拒绝本次操作。');
       return true;
@@ -170,6 +173,10 @@ function antigravity(ctx) {
     if (!canPreview(kind, input)) {
       answer(null);
       ctx.notice?.('已拒绝 Antigravity 的审批请求，操作信息不足，无法核对命令或文件改动。');
+      return true;
+    }
+    if (projectFull) {
+      answer(yes);
       return true;
     }
     approvals.requestOnce(id, {

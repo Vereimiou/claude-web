@@ -29,7 +29,7 @@ async function start(t, overrides = {}, share = false) {
   };
   const server = spawn(process.execPath, [path.join(__dirname, '../server/index.js'),
     '--host', '127.0.0.1', '--port', '0', '--token', token, '--secure-remote', '--open', 'false',
-    ...(share ? ['--share-project', cwd] : [])],
+    ...(share ? ['--share-project', cwd] : []), ...(share === 'projectFull' ? ['--allow-project-full', '--project-files'] : [])],
   { env, cwd, stdio: ['ignore', 'pipe', 'inherit'] });
   t.after(async () => {
     if (server.exitCode === null) {
@@ -66,7 +66,7 @@ async function start(t, overrides = {}, share = false) {
     };
     return { frames, wait, close: () => ws.close() };
   }
-  return { api, cwd, stream, log: () => fs.readFileSync(log, 'utf8').trim().split('\n').map(JSON.parse) };
+  return { api, base, token, cwd, stream, log: () => fs.readFileSync(log, 'utf8').trim().split('\n').map(JSON.parse) };
 }
 
 test('三个 CLI 只列出浏览范围内的目录，Claude 与 Codex 能直接续聊本机历史', async t => {
@@ -178,17 +178,79 @@ test('共享实例锁定目录、提供方及 ACP 沙箱，不列出个人对话
   const list = await api('cli/projects', { provider });
   assert.deepEqual(list.projects.map(p => p.cwd), [cwd]);
   await api('folders', {}, 403);
+  await api('project-files', { cwd, parts: [] }, 403);
   await api('cli/sessions', { provider, cwd: parent }, 403);
   await api('cli/projects', { provider: 'codex' }, 403);
   const projectId = list.projects[0].id;
   await api('cli/sessions', { provider, projectId, source: 'desktop', sessionId: 'unshared' }, 409);
   const q = { provider, chatId: 'n:outside', text: '不可发送', cwd };
-  for (const denied of [{ cwd: parent }, { provider: 'claude' }, { permissionMode: 'bypassPermissions' }, { extraArgs: '--add-dir' }]) {
+  for (const denied of [{ cwd: parent }, { provider: 'claude' }, { permissionMode: 'bypassPermissions' },
+    { permissionMode: 'projectFull' }, { extraArgs: '--add-dir' }]) {
     await api('chat', { ...q, ...denied }, 403);
   }
   await api('cli/sessions', { provider, projectId });
   assert.ok(log().some(l => l.args?.includes('--sandbox') && l.args.includes('--gemini-dir')));
   assert.ok(!log().some(l => l.method === 'session/prompt'));
+});
+
+test('共享项目文件仅登录后在固定根目录内只读，拒绝路径穿越、链接、特殊文件和超限文件', async t => {
+  const { api, base, token, cwd } = await start(t, {}, 'projectFull');
+  const parent = path.dirname(cwd);
+  const dir = path.join(cwd, '论文');
+  fs.mkdirSync(dir);
+  fs.writeFileSync(path.join(dir, '正文.tex'), '示例 $x$');
+  for (const file of ['.env', 'private.key', 'id_ed25519', 'draft.md']) fs.writeFileSync(path.join(cwd, file), 'sample');
+  const request = (body, auth) => fetch(base + '/api/project-files', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', ...(auth && { Authorization: 'Bearer ' + token }) },
+    body: JSON.stringify(body),
+  });
+  const q = { cwd, parts: [] };
+  assert.equal((await request(q, false)).status, 401);
+  assert.equal((await api('bootstrap')).projectFiles, true);
+  const list = await api('project-files', q);
+  assert.deepEqual(list.entries, [{ name: '论文', directory: true }, { name: 'draft.md', directory: false }]);
+  const res = await request({ cwd, parts: ['论文'], file: '正文.tex' }, true);
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('content-type'), 'application/octet-stream');
+  assert.equal(res.headers.get('cache-control'), 'no-store');
+  assert.equal(await res.text(), '示例 $x$');
+  for (const file of ['.env', 'id_ed25519', 'private.key', '../outside', '..\\outside', 'a:b', 'NUL', '']) {
+    await api('project-files', { ...q, file }, 400);
+  }
+  await api('project-files', { ...q, parts: ['..'] }, 400);
+  await api('project-files', { ...q, cwd: parent }, 403);
+  await api('project-files', { ...q, cwd: dir }, 403);
+  fs.symlinkSync(parent, path.join(cwd, 'link'), 'junction');
+  await api('project-files', { ...q, parts: ['link'] }, 403);
+  fs.writeFileSync(path.join(parent, 'outside'), 'private');
+  fs.linkSync(path.join(parent, 'outside'), path.join(dir, 'hardlink'));
+  await api('project-files', { cwd, parts: ['论文'], file: 'hardlink' }, 403);
+  fs.truncateSync(path.join(cwd, 'draft.md'), 32 * 1024 * 1024 + 1);
+  await api('project-files', { ...q, file: 'draft.md' }, 413);
+});
+
+test('共享项目完全权限只对沙箱内的命令单次放行，切回人工后重新询问', async t => {
+  const { api, cwd, log, stream } = await start(t, {}, 'projectFull');
+  const boot = await api('bootstrap');
+  assert.deepEqual(boot.providers[0].permissionModes, ['manual', 'plan', 'projectFull']);
+  const q = { provider: 'antigravity', cwd, chatId: 'n:shared', permissionMode: 'projectFull', text: '共享审批' };
+  await api('chat', { ...q, permissionMode: 'bypassPermissions' }, 403);
+  await api('chat', { ...q, cwd: path.dirname(cwd) }, 403);
+  const { frames, wait } = await stream(q.chatId);
+  for (const [text, decision] of [['共享审批', 'yes'], ['共享审批越界', 'no'], ['共享审批未知', 'no'], ['共享审批不一致', 'no']]) {
+    frames.length = 0;
+    await api('chat', { ...q, text });
+    await wait(m => m.d?.type === 'result');
+    assert.equal(log().filter(l => l.id === 'permission').at(-1).result.outcome.optionId, decision);
+    assert.equal(frames.some(m => m.approvals?.length), false);
+  }
+  frames.length = 0;
+  await api('chat', { ...q, permissionMode: 'manual' });
+  const approval = (await wait(m => m.approvals?.length)).approvals[0];
+  await api('approval', { chatId: q.chatId, approvalId: approval.id, decision: 'deny' });
+  await wait(m => m.d?.type === 'result');
+  assert.ok(log().filter(l => l.args).every(l => l.args.includes('--sandbox') && !l.args.includes('--dangerously-skip-permissions')));
+  assert.ok(!log().some(l => l.method === 'session/set_mode' && l.params.modeId === 'auto'));
 });
 
 test('终端会话按项目导入，导入本身不会发送消息，重开不会覆盖已有记录', { timeout: 30000 }, async t => {

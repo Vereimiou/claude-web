@@ -47,7 +47,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const srv = mockServer();
   // 不建公网隧道。不同端口使 Chrome 的本地权限偏好与远程默认值相互隔离。
   const roots = folderChecks.createRoots(TMP);
-  const remote = mockServer('--secure-remote', ...roots.flatMap(p => ['--browse-root', p]));
+  const remote = mockServer('--secure-remote', '--project-files', ...roots.flatMap(p => ['--browse-root', p]));
   for (const server of [srv, remote]) {
     server.stderr.on('data', (d) => process.stderr.write('[srv] ' + d));
   }
@@ -186,7 +186,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await saveDefault('plan', '只读规划');
     await click(`document.querySelector('.composer [data-permission]')`);
     await sleep(200);
-    await click(`[...document.querySelectorAll('[role="option"]')].find(o => o.textContent.trim() === '全自动')`);
+    await click(`[...document.querySelectorAll('[role="option"]')].find(o => o.textContent.trim() === '完全权限')`);
     await waitForJs(`window.__cw.useStore.getState().mode === 'bypassPermissions' && !document.querySelector('[role="listbox"]')`, '旧会话切为全自动');
     const previousMode = await evaluate(`window.__cw.useStore.getState().mode`);
     const defaultMode = await evaluate(`window.__cw.useStore.getState().settings.defPerm`);
@@ -266,6 +266,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     fs.mkdirSync(config, { recursive: true });
     fs.writeFileSync(path.join(config, 'desktop.json'), JSON.stringify({ name: '桌面示例项目', id: 'desktop',
       projectResources: { resources: [{ folderUri: require('node:url').pathToFileURL(roots[1]).href }] } }));
+    fs.mkdirSync(path.join(roots[1], '文章'));
+    fs.writeFileSync(path.join(roots[1], '文章', '论文.tex'), '手机文件预览 <script>window.injected = true</script>');
     await require('./provider-browser-checks')({ send, evaluate, click, typeIn, waitFor: waitForJs, project: roots[1] });
     console.log('JS 异常:', jsErrors.length ? jsErrors : '无');
 

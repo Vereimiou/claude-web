@@ -47,7 +47,8 @@ function SettingsForm({
     : manual ? '人工审批时会忽略额外参数，已保存的值仍会保留。' : '';
 
   const save = () => {
-    const next = { model: modelId, effort: invalidEffort ? '' : effort, extra: extra.trim(), defPerm };
+    const modelLabel = modelId ? selectedModel?.label ?? (modelId === settings.model ? settings.modelLabel : undefined) : undefined;
+    const next = { model: modelId, modelLabel, effort: invalidEffort ? '' : effort, extra: extra.trim(), defPerm };
     const st = getState();
     const saved = saveSettings(st.boot, provider, next);
     // 还没有会话时，默认权限立即生效

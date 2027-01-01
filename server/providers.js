@@ -91,7 +91,7 @@ const providers = {
 
 if (SHARE) {
   providers.claude.bin = providers.codex.bin = null;
-  providers.antigravity.modes = ['manual', 'plan'];
+  providers.antigravity.modes = ['manual', 'plan', ...(SHARE.allowProjectFull ? ['projectFull'] : [])];
 }
 
 function command(provider, args) {

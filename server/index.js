@@ -1,6 +1,7 @@
 'use strict';
 /* HTTP 层：Express 路由 + 静态服务 + 自检/启动。
  *   GET  /api/bootstrap         启动信息（CLI 路径/版本/支持的权限/默认 cwd）
+ *   POST /api/project-files     只读浏览或下载当前项目文件 {cwd,parts,file?,offset?}
  *   GET  /api/sessions          历史会话列表
  *   POST /api/cli/models        查询 CLI 可选模型与思考强度
  *   POST /api/cli/quota         查询当前 CLI 账号的剩余额度和重置时间
@@ -60,7 +61,12 @@ const { createDeliveryLedger } = require('./delivery');
 const { validDecision } = require('./approvals');
 const { createFolderBrowser, createRoots } = require('./folders');
 const { createProjects } = require('./projects');
-const projects = createProjects(REMOTE_CAP ? createRoots(SHARE ? [SHARE.root] : argv['browse-root']) : null);
+const { createFileBrowser } = require('./project-files');
+const roots = REMOTE_CAP ? createRoots(SHARE ? [SHARE.root] : argv['browse-root']) : null;
+const projects = createProjects(roots);
+const projectFiles = REMOTE_CAP
+  ? argv['project-files'] === true && !!(SHARE || argv['browse-root']) && roots.length > 0
+  : ['localhost', '::1', '127.0.0.1'].includes(HOST);
 const deliveries = createDeliveryLedger();
 
 function exists(p) { try { fs.accessSync(p); return true; } catch { return false; } }
@@ -179,6 +185,7 @@ app.get('/api/bootstrap', async (req, res) => {
   res.json({
     providers: SHARE ? list.filter(p => p.id === 'antigravity') : list,
     projects: true,
+    projectFiles,
     sharedProject: SHARE ? path.basename(SHARE.root) : undefined,
     modelOptions: true,
     quota: !SHARE,
@@ -188,7 +195,7 @@ app.get('/api/bootstrap', async (req, res) => {
     claudeHome: CLAUDE_HOME,
     defaultCwd: SHARE?.root || process.cwd(),
     home: os.homedir(),
-    permissionModes: claude.permissionModes,
+    permissionModes: SHARE ? providers.antigravity.modes : claude.permissionModes,
     platform: process.platform,
     remoteCap: REMOTE_CAP,
     remoteFolders: REMOTE_CAP && !SHARE,
@@ -488,7 +495,7 @@ app.post('/api/chat', async (req, res) => {
   }
   const provider = body.provider === undefined ? 'claude' : body.provider;
   if (SHARE && (provider !== 'antigravity' || projects.resolve(body.cwd) !== SHARE.root
-      || body.extraArgs || (body.permissionMode && !['manual', 'plan'].includes(body.permissionMode)))) {
+      || body.extraArgs || (body.permissionMode && !providers.antigravity.modes.includes(body.permissionMode)))) {
     return res.status(403).json({ error: '共享会话仅允许使用指定项目和受限权限。' });
   }
   if (typeof provider !== 'string' || !Object.hasOwn(providers, provider)) {
@@ -602,6 +609,7 @@ app.post('/api/close', async (req, res) => {
 
 /* --- 选择文件夹 --- */
 app.post('/api/folders', createFolderBrowser(REMOTE_CAP && !SHARE, argv['browse-root']));
+app.post('/api/project-files', createFileBrowser(projectFiles, roots, projects.resolve));
 
 app.post('/api/pick-folder', async (req, res) => {
   if (REMOTE_CAP) {

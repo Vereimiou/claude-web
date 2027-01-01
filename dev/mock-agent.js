@@ -87,6 +87,15 @@ function prompt(id, input) {
     setTimeout(() => process.exit(1), 15000);
     return;
   }
+  if (acp && text.startsWith('共享审批')) {
+    const input = { CommandLine: 'echo test', BypassSandbox: text === '共享审批越界' };
+    if (text === '共享审批未知') delete input.BypassSandbox;
+    return send({ id: 'permission', method: 'session/request_permission',
+      params: { sessionId: sid, toolCall: { toolCallId: 'tool', name: 'run_command', kind: 'execute',
+        rawInput: input, args: text === '共享审批不一致' ? { ...input, CommandLine: 'other' } : input },
+      options: [{ optionId: 'always', kind: 'allow_always' }, { optionId: 'yes', kind: 'allow_once' },
+        { optionId: 'no', kind: 'reject_once' }] } });
+  }
   if (text === '等待审批' || text === '等待停止' || dirs) {
     send(acp ? {
       id: 'permission', method: 'session/request_permission',
@@ -107,6 +116,7 @@ createInterface({ input: process.stdin }).on('line', line => {
   log(frame);
   const { id, method, params: p, result } = frame;
   if (!method) {
+    if (text.startsWith('共享审批')) return finish(result.outcome.optionId || 'cancelled');
     if (text === '等待审批' || text.startsWith('目录审批')) finish(result.decision || result.outcome.optionId);
     return;
   }

@@ -24,6 +24,7 @@ export interface BootInfo {
   remoteCap?: boolean;
   remoteFolders?: boolean;
   projects?: boolean;
+  projectFiles?: boolean;
   sharedProject?: string;
   maxMessageBytes?: number;
   deliveryEpoch?: string;

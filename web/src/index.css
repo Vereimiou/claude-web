@@ -157,22 +157,37 @@ body {
   .session-filters [role="group"] button span { display: none; }
 }
 
+[data-slot="dialog-content"].project-files { padding: 0; }
+.project-files [data-slot="dialog-close"] {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  top: 8px;
+  right: 6px;
+}
+
 /* 输入框工具栏随聊天区域的可用宽度收紧。 */
 .composer-actions .composer-option { height: 36px; max-width: 10rem; }
+.composer-actions [data-model-trigger] { max-width: 14rem; }
+.composer-actions [data-effort-trigger] { min-width: 40px; }
 @container chat (width < 36rem) {
   .composer-actions .composer-option { height: 44px; padding-inline: 6px; }
   .composer-submit { width: 44px; height: 44px; border-radius: 50%; padding: 0; }
   .composer-submit svg { width: 19px; height: 19px; }
   .composer-submit span, .return-to-bottom span { display: none; }
   .return-to-bottom { width: 34px; padding: 0; }
+  .composer-option .effort-title { display: none; }
 }
-@container chat (width < 24rem) {
+@container chat (width < 27rem) {
   .composer-actions { gap: 2px; }
   .composer-actions .composer-option { padding-inline: 4px; }
+  .composer-option[data-effort-trigger] .option-chevron, .composer-option[data-permission] > svg:last-child { display: none; }
+  .composer-actions:has(.return-to-bottom) [data-permission] .option-icon { display: none; }
 }
 @container chat (width < 22rem) {
-  .composer-option .option-chevron, .composer-option[data-permission] > svg:last-child { display: none; }
-  .composer-actions:has(.return-to-bottom) .effort-title { display: none; }
+  .composer-option[data-permission] .option-icon, .composer-actions:has(.return-to-bottom) .option-chevron { display: none; }
+  .composer-actions .composer-option { gap: 2px; }
 }
 
 /* 横屏软键盘打开后，让输入框和发送按钮共享一行，给消息留出空间。 */
@@ -196,6 +211,7 @@ body {
 @container chat (height < 20rem) and (width < 36rem) {
   .composer-option .option-icon, .composer-option .effort-title { display: none; }
   .composer-actions { gap: 1px; }
+  .composer-actions [data-model-trigger] { max-width: clamp(3rem, 100cqw - 18rem, 9rem); }
 }
 
 @container chat (height < 14rem) and (width > 26rem) {

@@ -35,7 +35,7 @@ export class ApiError extends Error {
   }
 }
 
-export async function api<T = unknown>(path: string, opts: RequestInit = {}): Promise<T> {
+export async function apiResponse(path: string, opts: RequestInit = {}): Promise<Response> {
   const headers = new Headers(opts.headers);
   const token = getToken();
   if (token) headers.set('Authorization', `Bearer ${token}`);
@@ -55,7 +55,12 @@ export async function api<T = unknown>(path: string, opts: RequestInit = {}): Pr
     } catch { /* ignore */ }
     throw new ApiError(msg, res.status, deliveryEpoch);
   }
-  return (await res.json()) as T;
+  return res;
+}
+
+export async function api<T = unknown>(path: string, opts: RequestInit = {}): Promise<T> {
+  const response = await apiResponse(path, opts);
+  return (await response.json()) as T;
 }
 
 /* EventSource 不能加 header，仅本机 token 模式才拼 query（Cookie 模式自动随请求携带） */

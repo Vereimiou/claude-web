@@ -11,6 +11,14 @@ module.exports = async function providerChecks({ send, evaluate, click, typeIn, 
   const model = find('#model-select');
   const effort = find('#effort');
   const settings = find('header button[title^="设置（"]');
+  const changeModel = async id => {
+    const option = find('[role=menuitemradio][data-model="' + id + '"]');
+    await click(find('.composer [data-model-trigger]'));
+    await waitFor('!!' + find('[role=menuitemradio][data-model]:not([data-model=""])') + ' && !!' + option, '输入栏打开模型列表');
+    await click(option);
+    await waitFor('!' + option + ' && ' + state + '.settings.model === ' + JSON.stringify(id), '输入栏选择模型 ' + id);
+    assert.equal(await evaluate(state + '.settings.effort'), '');
+  };
   const changeEffort = async level => {
     const trigger = find('.composer [data-effort-trigger]');
     const option = find('[role=menuitemradio][data-effort="' + level + '"]');
@@ -105,21 +113,19 @@ module.exports = async function providerChecks({ send, evaluate, click, typeIn, 
     await waitFor('document.documentElement.clientWidth === ' + width, '手机输入栏 ' + width);
     assert.ok(await evaluate(`(() => {
       const bar = document.querySelector('.composer-actions');
-      const buttons = [...bar.querySelectorAll('button[data-effort-trigger],button[data-permission],button[title=发送]')];
-      return bar.scrollWidth <= bar.clientWidth + 1 && buttons.length === 3
-        && buttons.every(b => b.offsetHeight >= 40 && b.getBoundingClientRect().right <= innerWidth);
+      const buttons = [...bar.querySelectorAll('button[data-model-trigger],button[data-effort-trigger],button[data-permission],button[title=发送]')];
+      return bar.scrollWidth <= bar.clientWidth + 1 && buttons.length === 4
+        && buttons.every(b => b.offsetHeight >= 40 && b.offsetWidth >= 40 && b.getBoundingClientRect().right <= innerWidth);
     })()`), '输入栏宽度 ' + width);
   }
   await typeIn('main textarea', '选择档位时保留草稿');
   await changeEffort('low');
+  await changeModel('mock-codex');
   assert.equal(await evaluate('document.querySelector("main textarea").value'), '选择档位时保留草稿');
-  await changeEffort('');
+  await changeModel('');
   await typeIn('main textarea', '');
   await quota('codex', ['5 小时', '87%', '7 天', '65%', '19.5', '重置'], '65%');
-  await openSettings(find('header button[title="选择模型"]'));
-  assert.deepEqual(await evaluate('[' + model + '.value, ' + effort + '.value]'), ['', '']);
-  await choose(effort, 'high');
-  await saveSettings('', 'high');
+  await changeEffort('high');
   await submit('手机 Codex');
   assert.equal(await evaluate(state + '.modelId'), 'mock-codex');
   assert.equal(await evaluate(state + '.activeEffort'), 'high');
@@ -247,4 +253,23 @@ module.exports = async function providerChecks({ send, evaluate, click, typeIn, 
   await waitFor('!' + dialog + ' && !' + state + '.sessionId', '独立新对话');
   assert.equal(await evaluate(state + '.cwd'), project);
   console.log('✅ 手机端从顶栏搜索桌面项目、继续历史会话并在该项目新建对话');
+  await typeIn('main textarea', '请检查引用');
+  await click(find('header button[title="项目文件"]'));
+  await waitFor('!!' + button('文章') + ' && !' + dialog + '.getAnimations().length', '打开项目文件');
+  await click(button('文章'));
+  await waitFor('!!' + button('论文.tex'), '查看项目子目录');
+  await click(button('论文.tex'));
+  await waitFor(dialog + '?.querySelector("pre")?.innerText.includes("手机文件预览")', '读取文件预览');
+  assert.equal(await evaluate('!!window.injected'), false);
+  assert.equal(await evaluate(dialog + '.querySelector("a[download]").download'), '论文.tex');
+  assert.ok(await evaluate(dialog + '.scrollWidth <= ' + dialog + '.clientWidth + 1'));
+  await click(find('[aria-label="返回上级目录"]'));
+  await waitFor('!!' + button('论文.tex'), '文件预览返回子目录');
+  await click(button('论文.tex'));
+  await waitFor('!!' + button('引用到对话'), '可引用文件');
+  await click(button('引用到对话'));
+  await waitFor('!' + dialog, '引用后回到草稿');
+  assert.equal(await evaluate('document.querySelector("main textarea").value'), '请检查引用\n项目文件 "文章/论文.tex" ');
+  assert.equal(await evaluate(state + '.sessionId'), null);
+  console.log('✅ 手机浏览项目文件、预览纯文本、返回目录并引用相对路径，未自动发送');
 };

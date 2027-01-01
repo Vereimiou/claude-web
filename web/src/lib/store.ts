@@ -21,6 +21,7 @@ export const LS = {
 
 export interface Settings {
   model: string;
+  modelLabel?: string;
   effort: string;
   extra: string;
   defPerm: string;
