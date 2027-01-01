@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { ArrowLeft, ChevronRight, CornerDownLeft, Download, ExternalLink, File, Files, Folder, Minus, Plus, RefreshCw, X } from 'lucide-react';
 import { apiResponse } from '@/lib/api';
 import { setState, useStore } from '@/lib/store';
@@ -6,9 +6,12 @@ import type { PreviewTarget, ProjectLocation } from '@/lib/preview';
 import { setHint } from '@/lib/sessions';
 import { Button } from './ui/button';
 import { Dialog } from 'radix-ui';
+import { ErrorBoundary } from './ErrorBoundary';
+
+const PdfPreview = lazy(() => import('./PdfPreview'));
 
 type Listing = { entries: { name: string; directory: boolean }[]; total: number; next: number | null };
-type Preview = { url: string; mime: string; size: number; text?: string; truncated?: boolean; svg?: string };
+type Preview = { url: string; mime: string; size: number; text?: string; truncated?: boolean; svg?: string; pdf?: Blob };
 const root: ProjectLocation = { parts: [], offset: 0 };
 const textLimit = 512 * 1024;
 
@@ -35,7 +38,9 @@ async function preview(blob: Blob, file: string): Promise<Preview> {
       reader.onerror = () => reject(reader.error);
       reader.readAsDataURL(blob.slice(0, blob.size, 'image/svg+xml'));
     }) : undefined;
-  return { svg, url: URL.createObjectURL(blob.slice(0, blob.size, mime)), mime, text, truncated, size: blob.size };
+  const source = blob.slice(0, blob.size, mime);
+  return { svg, url: URL.createObjectURL(source), mime, text, truncated, size: blob.size,
+    pdf: mime === 'application/pdf' ? source : undefined };
 }
 
 function Contents({ cwd, location, navigate, cite }: {
@@ -93,15 +98,18 @@ function Contents({ cwd, location, navigate, cite }: {
   if (!file || !data) return <p role="status" className="p-6 text-center text-sm text-muted-foreground">正在读取…</p>;
   const image = data.svg || (data.mime.startsWith('image/') ? data.url : '');
   return <>
-    {image ? <ImagePreview src={image} label={file} /> : <div className="min-h-0 flex-1 overflow-auto overscroll-contain bg-muted/30">
-      {data.mime === 'application/pdf' ? <iframe className="size-full" title={file} src={data.url} />
-        : data.text !== undefined ? <pre className="whitespace-pre-wrap break-all p-4 text-[13px] leading-6 select-text">
+    {data.pdf ? <ErrorBoundary message="无法加载 PDF 预览，请使用下方按钮打开或下载。">
+      <Suspense fallback={<p role="status" className="flex-1 p-6 text-center text-sm text-muted-foreground">正在加载 PDF 阅读器…</p>}>
+        <PdfPreview file={data.pdf} />
+      </Suspense>
+    </ErrorBoundary> : image ? <ImagePreview src={image} label={file} /> : <div className="min-h-0 flex-1 overflow-auto overscroll-contain bg-muted/30">
+      {data.text !== undefined ? <pre className="whitespace-pre-wrap break-all p-4 text-[13px] leading-6 select-text">
           <FileText text={data.text || '空文件'} line={location.line} />{data.truncated && '\n\n仅预览前 512 KB，下载可查看全文。'}
         </pre> : <p className="p-6 text-center text-sm text-muted-foreground">此格式暂不支持预览，可下载后查看。</p>}
     </div>}
     <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border p-3">
       <span className="mr-auto text-xs text-muted-foreground">{data.size < 1024 ? data.size + ' B' : Math.ceil(data.size / 1024) + ' KB'}</span>
-      {data.mime === 'application/pdf' && <Button variant="outline" size="lg" asChild>
+      {data.pdf && <Button variant="outline" size="lg" asChild>
         <a target="_blank" rel="noreferrer" href={data.url}><ExternalLink />打开 PDF</a>
       </Button>}
       <Button variant="outline" size="lg" asChild><a href={data.url} download={file}><Download />下载</a></Button>

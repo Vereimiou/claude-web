@@ -276,7 +276,8 @@ module.exports = async function providerChecks({ send, evaluate, click, typeIn, 
   // 使用真实磁盘的临时文件和 Windows / POSIX 文件 URI，无需向 CLI 再发一条消息。
   const uri = require('node:url').pathToFileURL(require('node:path').join(project, '文章', '论文.tex')).href;
   const content = '[论文](' + uri + '#L2) ![插图](./文章/图%201.svg) [越界](../private.md) '
-    + '[网站](https://example.org/) [无效](javascript:alert) [相对路径](文章/论文.tex)';
+    + '[网站](https://example.org/) [无效](javascript:alert) [相对路径](文章/论文.tex) '
+    + '[图表](文章/图表.pdf) [损坏文件](文章/损坏.pdf)';
   await evaluate('window.__cw.useStore.setState({messages:[{key:988,role:"assistant",blocks:[{type:"text",text:'
     + JSON.stringify(content) + '}]}]});true');
   const link = name => '[...document.querySelectorAll("main [data-file-link]")].find(b=>b.textContent==="' + name + '")';
@@ -290,8 +291,29 @@ module.exports = async function providerChecks({ send, evaluate, click, typeIn, 
   assert.ok(await evaluate(pane + '.getBoundingClientRect().right <= innerWidth + 1 && !!' + dialog));
   await click(closePane);
   await waitFor('!' + pane, '回到手机会话');
+  const canvas = find('[data-preview-panel] canvas');
+  const pixel = channel => '(c=>!!c && c.clientWidth > 0 && c.getContext("2d").getImageData(c.width/2,c.height/2,1,1).data['
+    + channel + '] > 225 && c.getContext("2d").getImageData(c.width/2,c.height/2,1,1).data[1]<30)(' + canvas + ')';
+  await click(link('图表'));
+  await waitFor(pixel(0), '手机显示 PDF 首页红色色块');
+  assert.ok(await evaluate('!document.querySelector("[data-preview-panel] iframe") && ' + pane + '.scrollWidth <= ' + pane + '.clientWidth + 1'));
+  await click(find('[data-preview-panel] [aria-label=下一页]'));
+  await waitFor(pixel(2), 'PDF 翻页后显示蓝色色块');
+  const fitted = await evaluate(canvas + '.clientWidth');
+  await click(find('[data-preview-panel] [aria-label=放大]'));
+  await waitFor(pixel(2) + ' && ' + canvas + '.clientWidth > ' + fitted, 'PDF 放大后重新渲染');
+  await click(find('[data-preview-panel] [aria-label=适应宽度]'));
+  await waitFor(pixel(2) + ' && ' + canvas + '.clientWidth === ' + fitted, 'PDF 恢复适宽');
+  await click(closePane);
+  await waitFor('!' + pane, '关闭手机 PDF 预览');
   await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 860, deviceScaleFactor: 1, mobile: false });
   await waitFor('innerWidth===1280 && !!document.querySelector("aside")', '桌面会话');
+  await click(link('损坏文件'));
+  await waitFor(pane + '?.querySelector("[role=alert]")?.innerText.includes("无法预览")', '损坏的 PDF 有明确错误提示');
+  assert.ok(await evaluate('!!' + pane + '.querySelector("[download]")'));
+  await click(link('图表'));
+  await waitFor(pixel(0) + ' && ' + canvas + '.clientWidth > ' + fitted, '桌面分栏显示 PDF 第一页');
+  console.log('✅ PDF 在手机和桌面实际绘制，翻页、缩放和错误回退正常');
   await click(link('相对路径'));
   await waitFor(pane + '?.querySelector("pre")?.innerText.includes("手机文件预览")', '打开右侧预览');
   assert.ok(await evaluate('!' + dialog + ' && document.querySelector("main").getBoundingClientRect().right <= '

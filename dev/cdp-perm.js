@@ -24,6 +24,27 @@ const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'cw-cdp-perm-'));
 const MOCK_LOG = path.join(TMP, 'mock.jsonl');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// 两页中心分别是红、蓝色块。测试直接核对画布像素，避免预览容器加载但正文被拦截时误报成功。
+function samplePdf() {
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>',
+    ...[5, 6].map(i => '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 240 120] /Resources <<>> /Contents ' + i + ' 0 R >>'),
+    ...['1 0 0', '0 0 1'].map(rgb => {
+      const draw = rgb + ' rg 60 30 120 60 re f\n';
+      return '<< /Length ' + draw.length + ' >>\nstream\n' + draw + 'endstream';
+    }),
+  ];
+  let pdf = '%PDF-1.4\n';
+  const offsets = objects.map((obj, i) => {
+    const offset = pdf.length;
+    pdf += (i + 1) + ' 0 obj\n' + obj + '\nendobj\n';
+    return String(offset).padStart(10, '0') + ' 00000 n \n';
+  });
+  return pdf + 'xref\n0 7\n0000000000 65535 f \n' + offsets.join('')
+    + 'trailer\n<< /Size 7 /Root 1 0 R >>\nstartxref\n' + pdf.length + '\n%%EOF\n';
+}
+
 (async () => {
   /* ---- mock 服务端 ---- */
   fs.mkdirSync(path.join(TMP, 'claude-home', 'projects'), { recursive: true });
@@ -267,6 +288,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     fs.writeFileSync(path.join(config, 'desktop.json'), JSON.stringify({ name: '桌面示例项目', id: 'desktop',
       projectResources: { resources: [{ folderUri: require('node:url').pathToFileURL(roots[1]).href }] } }));
     fs.mkdirSync(path.join(roots[1], '文章'));
+    fs.writeFileSync(path.join(roots[1], '文章', '图表.pdf'), samplePdf());
+    fs.writeFileSync(path.join(roots[1], '文章', '损坏.pdf'), '%PDF-1.4\nbroken');
     fs.writeFileSync(path.join(roots[1], '文章', '论文.tex'), '手机文件预览 <script>window.injected = true</script>\n定位第二行');
     fs.writeFileSync(path.join(roots[1], '文章', '图 1.svg'),
       '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50"><script>window.injected=true</script><circle r="10"/></svg>');
