@@ -13,6 +13,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { RemoteFolderPicker } from './RemoteFolderPicker';
+import { ProjectPicker } from './ProjectPicker';
 import { CliHistory } from './CliHistory';
 
 function NewChatForm({
@@ -31,6 +32,8 @@ function NewChatForm({
   const remote = boot?.remoteCap === true;
   const canBrowse = boot?.remoteCap === false || (remote && boot.remoteFolders);
   const [browsing, setBrowsing] = useState(false);
+  const direct = useStore(s => s.newChatOpen === 'projects');
+  const [projects, setProjects] = useState(direct);
   const [history, setHistory] = useState(false);
   const [value, setValue] = useState(initialCwd);
   const [typed, setTyped] = useState(false);
@@ -65,15 +68,35 @@ function NewChatForm({
     startNewChat(cwd, provider);
   };
 
+  const tabs = boot?.providers && (
+    <div role="group" aria-label="使用的 CLI" className="grid grid-cols-3 gap-1 rounded-xl bg-secondary p-1">
+      {boot.providers.map(p => (
+        <button key={p.id} type="button" data-provider={p.id}
+          disabled={!p.version} aria-pressed={p.id === provider && !missing}
+          title={p.version ? p.name + ' · ' + p.version : '主机未检测到 ' + p.name}
+          onClick={() => setChoice(p.id)}
+          className="min-h-10 min-w-0 rounded-lg py-1.5 text-xs font-medium text-muted-foreground transition-colors enabled:hover:text-foreground aria-pressed:bg-card aria-pressed:text-primary aria-pressed:shadow-sm disabled:opacity-60 sm:text-sm">
+          <span className="flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-1.5">
+            <ProviderIcon provider={p.id} className="size-5 shrink-0" />
+            <span className="max-w-full truncate">{providerLabel[p.id]}</span>
+          </span>
+          {!p.version && <span className="block text-[10px]">未检测到</span>}
+        </button>
+      ))}
+    </div>
+  );
+
   return (
-    <DialogContent className="gap-3 rounded-2xl bg-card text-foreground border-border"
+    <DialogContent className="gap-3 max-h-[calc(var(--view-height,100dvh)-2rem)] overflow-y-auto grid-cols-[minmax(0,1fr)] max-sm:p-4 rounded-2xl bg-card text-foreground border-border"
       onEscapeKeyDown={event => {
         if (browsing || history) {
           event.preventDefault();
           if (!event.isComposing) { setBrowsing(false); setHistory(false); }
         }
       }}>
-      {history ? <CliHistory cwd={cwd} provider={provider} back={() => setHistory(false)} />
+      {(projects || boot?.sharedProject) && !missing ? (
+        <ProjectPicker key={provider} provider={provider} back={() => setProjects(false)}>{tabs}</ProjectPicker>
+      ) : history ? <CliHistory cwd={cwd} provider={provider} back={() => setHistory(false)} />
         : browsing ? <RemoteFolderPicker onSelect={choose} onCancel={() => setBrowsing(false)} /> : (
         <>
           <DialogHeader>
@@ -82,23 +105,9 @@ function NewChatForm({
               {remote ? '选择远程电脑上的工作目录' : '选择这次对话使用的工作目录'}
             </DialogDescription>
           </DialogHeader>
-          {boot?.providers && (
-            <div role="group" aria-label="使用的 CLI" className="grid grid-cols-3 gap-1 rounded-xl bg-secondary p-1">
-              {boot.providers.map(p => (
-                <button key={p.id} type="button" data-provider={p.id}
-                  disabled={!p.version} aria-pressed={p.id === provider && !missing}
-                  title={p.version ? p.name + ' · ' + p.version : '主机未检测到 ' + p.name}
-                  onClick={() => setChoice(p.id)}
-                  className="min-h-10 min-w-0 rounded-lg py-1.5 text-xs font-medium text-muted-foreground transition-colors enabled:hover:text-foreground aria-pressed:bg-card aria-pressed:text-primary aria-pressed:shadow-sm disabled:opacity-60 sm:text-sm">
-                  <span className="flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-1.5">
-                    <ProviderIcon provider={p.id} className="size-5 shrink-0" />
-                    <span className="max-w-full truncate">{providerLabel[p.id]}</span>
-                  </span>
-                  {!p.version && <span className="block text-[10px]">未检测到</span>}
-                </button>
-              ))}
-            </div>
-          )}
+          {tabs}
+          {boot?.projects && !missing && <Button type="button" variant="outline" className="w-full min-h-11 text-primary"
+            onClick={() => setProjects(true)}><FolderOpen />已有项目与历史对话</Button>}
           <div className="flex gap-2">
             <Input
               value={value}
@@ -160,7 +169,7 @@ export function NewChatDialog() {
   const initialCwd = cwd || recents[0] || boot?.defaultCwd || '';
 
   return (
-    <Dialog open={open} onOpenChange={(o) => setState({ newChatOpen: o })}>
+    <Dialog open={!!open} onOpenChange={(o) => setState({ newChatOpen: o })}>
       {open && <NewChatForm initialCwd={initialCwd} recents={recents} />}
     </Dialog>
   );

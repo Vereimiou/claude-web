@@ -59,7 +59,7 @@ function replay(cwd) {
   return { rows, update, thread };
 }
 
-async function readNativeSessions({ provider, cwd, cursor, sessionId }, signal = AbortSignal.timeout(20000)) {
+async function readNativeSessions({ provider, cwd, cursor, sessionId, copy }, signal = AbortSignal.timeout(20000)) {
   // 传给 CLI 的过滤条件、项目进程目录和回读校验使用同一个真实目录。
   cwd = fs.realpathSync.native(cwd);
   const acp = provider === 'antigravity';
@@ -80,7 +80,7 @@ async function readNativeSessions({ provider, cwd, cursor, sessionId }, signal =
     // 不信任浏览器提供的原生 ID，导入前再次核对目录和列表。
     const entry = page.sessions.find(s => s.id === sessionId);
     if (!entry) throw new Error('当前目录的会话列表已变化，请重新选择');
-    const id = provider + ':' + sessionId;
+    const id = copy?.webId ?? provider + ':' + sessionId;
     const existing = resolveTranscript(id);
     if (!existing.error && matchesCwd(existing.cwd, cwd)) return { id, recordKey: existing.recordKey };
     if (existing.status !== 404) throw new Error('网页中存在冲突记录，请检查会话目录');
@@ -98,7 +98,7 @@ async function readNativeSessions({ provider, cwd, cursor, sessionId }, signal =
     const recordKey = appendWebRecords(id, null, [{ type: 'ai-title', aiTitle: entry.title, cwd }, ...history.rows]);
     broadcastSessionsChanged();
     return { id, recordKey };
-  }, { project: cwd, handler });
+  }, { project: cwd, handler, acpArgs: copy?.args });
 }
 
 module.exports = { readNativeSessions };

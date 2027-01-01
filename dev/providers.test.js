@@ -14,7 +14,7 @@ const { antigravity } = require('../server/antigravity');
 const { createApprovals } = require('../server/approvals');
 const { createTurn } = require('../server/agent-turn');
 
-async function start(t, overrides = {}) {
+async function start(t, overrides = {}, share = false) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cw-agents-'));
   const cwd = path.join(home, '测试 项目');
   fs.mkdirSync(cwd);
@@ -25,10 +25,11 @@ async function start(t, overrides = {}) {
     ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: path.join(home, 'claude'),
     CLAUDE_EXE: path.join(home, 'missing'), CODEX_EXE: mock, AGY_EXE: mock,
     AGENT_LOG: log, MOCK_NATIVE_ID: 'same-id', CLAUDE_WEB_PASSWORD: 'mock-password', CLAUDE_WEB_TOKEN: token,
-    ...overrides,
+    MOCK_PROJECT_DIR: cwd, MOCK_LOG: log, ...overrides,
   };
   const server = spawn(process.execPath, [path.join(__dirname, '../server/index.js'),
-    '--host', '127.0.0.1', '--port', '0', '--token', token, '--secure-remote', '--open', 'false'],
+    '--host', '127.0.0.1', '--port', '0', '--token', token, '--secure-remote', '--open', 'false',
+    ...(share ? ['--share-project', cwd] : [])],
   { env, cwd, stdio: ['ignore', 'pipe', 'inherit'] });
   t.after(async () => {
     if (server.exitCode === null) {
@@ -67,6 +68,128 @@ async function start(t, overrides = {}) {
   }
   return { api, cwd, stream, log: () => fs.readFileSync(log, 'utf8').trim().split('\n').map(JSON.parse) };
 }
+
+test('三个 CLI 只列出浏览范围内的目录，Claude 与 Codex 能直接续聊本机历史', async t => {
+  const { api, cwd, stream, log } = await start(t, { CLAUDE_EXE: path.join(__dirname, 'mock-claude.js') });
+  const home = path.dirname(cwd);
+  const uri = require('node:url').pathToFileURL(cwd).href;
+  const config = path.join(home, '.gemini', 'config', 'projects');
+  fs.mkdirSync(config, { recursive: true });
+  fs.writeFileSync(path.join(config, 'a.json'), JSON.stringify({ id: 'a', name: '项目 A', projectResources: {
+    resources: [{ gitFolder: { folderUri: uri } }, { folderUri: require('node:url').pathToFileURL(home).href }],
+  } }));
+  const claude = path.join(home, 'claude', 'projects', 'sample');
+  fs.mkdirSync(claude, { recursive: true });
+  fs.writeFileSync(path.join(home, 'claude', '.claude.json'), JSON.stringify({ projects: { [home]: {} } }));
+  fs.writeFileSync(path.join(claude, 'existing.jsonl'), JSON.stringify({ cwd, sessionId: 'existing',
+    type: 'user', message: { content: '本机历史' } }) + '\n');
+  const ids = {};
+  for (const provider of ['antigravity', 'codex', 'claude']) {
+    const { projects } = await api('cli/projects', { provider });
+    assert.deepEqual(projects.map(p => p.cwd), [cwd]);
+    const projectId = ids[provider] = projects[0].id;
+    const params = { provider, projectId };
+    await api('cli/sessions', { ...params, projectId: '0'.repeat(64) }, 409);
+    const page = await api('cli/sessions', params);
+    assert.equal(page.sessions.length, 1);
+    const entry = page.sessions[0];
+    if (provider === 'antigravity') {
+      assert.equal(projects[0].name, '项目 A');
+      continue;
+    }
+    if (provider === 'codex') {
+      assert.equal(projects[0].name, '桌面工作区');
+      assert.ok(log().some(l => l.method === 'thread/list' && l.params.currentAccountOnly));
+    }
+    const record = provider === 'claude' ? entry : await api('cli/sessions', { ...params, sessionId: entry.id });
+    assert.ok(record.recordKey);
+    const chatId = 's:' + record.id;
+    const live = await stream(chatId);
+    await api('chat', { provider, cwd, chatId, sessionId: record.id, recordKey: record.recordKey,
+      permissionMode: 'manual', text: '续聊' });
+    await live.wait(m => m.d?.type === 'result');
+    await api('close', { chatId });
+  }
+  assert.ok(log().some(l => l.argv?.includes('--resume') && l.argv.includes('existing')));
+  assert.ok(log().some(l => l.method === 'thread/resume' && l.params.threadId === 'terminal'));
+  await api('cli/sessions', { provider: 'codex', projectId: ids.antigravity }, 409);
+});
+
+test('桌面会话只读备份，按版本复用副本，恢复时仍用独立 ACP 目录', async t => {
+  let sqlite;
+  try { sqlite = require('node:sqlite'); } catch { /* compatible with older Node */ }
+  if (!sqlite?.backup) return t.skip('node:sqlite.backup unavailable');
+  let index;
+  t.after(() => index?.close());
+  const { api, cwd, log, stream } = await start(t);
+  const gemini = path.join(path.dirname(cwd), '.gemini');
+  const dir = path.join(gemini, 'antigravity');
+  const config = path.join(gemini, 'config', 'projects');
+  fs.mkdirSync(config, { recursive: true });
+  fs.mkdirSync(path.join(dir, 'conversations'), { recursive: true });
+  const folderUri = require('node:url').pathToFileURL(cwd).href;
+  fs.writeFileSync(path.join(config, 'demo.json'), JSON.stringify({ name: '样例', id: 'demo',
+    projectResources: { resources: [{ folderUri }] } }));
+  const id = '00000000-0000-4000-8000-000000000001';
+  const source = path.join(dir, 'conversations', id + '.db');
+  const db = new sqlite.DatabaseSync(source);
+  db.exec('CREATE TABLE mock(id TEXT)');
+  db.close();
+  const original = fs.readFileSync(source);
+  index = new sqlite.DatabaseSync(path.join(dir, 'conversation_summaries.db'));
+  index.exec('CREATE TABLE conversation_summaries (conversation_id, title, last_modified_time, workspace_uris, status, project_id, app_data_dir, step_count)');
+  index.prepare('INSERT INTO conversation_summaries VALUES (?,?,?,?,?,?,?,?)').run(
+    id, '桌面对话', '2026-01-01 14:20:00+00:00', JSON.stringify([folderUri]), 'CASCADE_RUN_STATUS_RUNNING', 'demo', 'antigravity', 5);
+  const provider = 'antigravity';
+  const projectId = (await api('cli/projects', { provider })).projects[0].id;
+  const params = { provider, projectId };
+  const entry = (await api('cli/sessions', params)).sessions.find(s => s.source === 'desktop');
+  assert.equal(entry.busy, true);
+  const request = { ...params, sessionId: entry.id, source: 'desktop' };
+  await api('cli/sessions', request, 409);
+  index.exec("UPDATE conversation_summaries SET status='CASCADE_RUN_STATUS_IDLE'");
+  await api('cli/sessions', { ...request, sessionId: id }, 409);
+  const record = await api('cli/sessions', request);
+  assert.equal(record.id, 'antigravity:desktop-' + entry.id);
+  assert.equal(log().some(l => l.method === 'session/prompt'), false);
+  const chatId = 's:' + record.id;
+  const live = await stream(chatId);
+  await api('chat', { provider, cwd, chatId, sessionId: record.id, recordKey: record.recordKey, text: '继续' });
+  await live.wait(m => m.d?.type === 'result');
+  await api('close', { chatId });
+  const page = await api('cli/sessions', params);
+  assert.ok(page.sessions.find(s => s.source === 'copy' && s.id === record.id && s.recordKey === record.recordKey));
+  assert.ok(log().some(l => l.method === 'session/resume' && l.params.sessionId === id));
+  assert.equal(log().filter(l => l.args?.includes('claude-web/' + entry.id)).length, 2);
+  assert.deepEqual(fs.readFileSync(source), original);
+  index.exec("UPDATE conversation_summaries SET last_modified_time='2026-01-02 00:00:00+00:00'");
+  await api('cli/sessions', request, 409);
+});
+
+test('共享实例锁定目录、提供方及 ACP 沙箱，不列出个人对话', async t => {
+  const { api, cwd, log } = await start(t, {}, true);
+  const provider = 'antigravity';
+  const parent = path.dirname(cwd);
+  const personal = path.join(parent, '.claude-web', 'sessions', provider);
+  fs.mkdirSync(personal, { recursive: true });
+  fs.writeFileSync(path.join(personal, 'private.jsonl'), JSON.stringify({ cwd, sessionId: provider + ':private' }));
+  assert.deepEqual((await api('sessions')).sessions, []);
+  assert.deepEqual((await api('bootstrap')).providers.map(p => p.id), [provider]);
+  const list = await api('cli/projects', { provider });
+  assert.deepEqual(list.projects.map(p => p.cwd), [cwd]);
+  await api('folders', {}, 403);
+  await api('cli/sessions', { provider, cwd: parent }, 403);
+  await api('cli/projects', { provider: 'codex' }, 403);
+  const projectId = list.projects[0].id;
+  await api('cli/sessions', { provider, projectId, source: 'desktop', sessionId: 'unshared' }, 409);
+  const q = { provider, chatId: 'n:outside', text: '不可发送', cwd };
+  for (const denied of [{ cwd: parent }, { provider: 'claude' }, { permissionMode: 'bypassPermissions' }, { extraArgs: '--add-dir' }]) {
+    await api('chat', { ...q, ...denied }, 403);
+  }
+  await api('cli/sessions', { provider, projectId });
+  assert.ok(log().some(l => l.args?.includes('--sandbox') && l.args.includes('--gemini-dir')));
+  assert.ok(!log().some(l => l.method === 'session/prompt'));
+});
 
 test('终端会话按项目导入，导入本身不会发送消息，重开不会覆盖已有记录', { timeout: 30000 }, async t => {
   const { api, cwd, stream, log } = await start(t);

@@ -10,6 +10,7 @@ import { setHint } from '@/lib/sessions';
 import { getState, setState, useStore } from '@/lib/store';
 import { send, stop } from '@/lib/stream';
 import type { ImageAttachment } from '@/lib/types';
+import { ComposerOptions } from './ComposerOptions';
 import { cn } from '@/lib/utils';
 
 const EMPTY_IMAGES: ImageAttachment[] = [];
@@ -202,29 +203,31 @@ export function Composer({ scrollSlotRef }: { scrollSlotRef: (node: HTMLDivEleme
             }}
           />
 
-          <div className="composer-actions flex items-center justify-between gap-2 px-2 pb-1 md:px-3 md:pb-2.5">
+          <div className="composer-actions flex items-center gap-1 px-1.5 pb-1 md:px-3 md:pb-2.5">
             <button
               type="button"
               onClick={() => fileRef.current?.click()}
               title="添加图片（也支持直接 Ctrl/Cmd+V 粘贴或拖拽图片）"
               aria-label="添加图片"
-              className="flex items-center justify-center max-md:size-11 rounded-lg px-2 py-1.5 text-xs text-muted-foreground hover:text-foreground hover:bg-accent/60 transition-colors"
+              className="flex items-center justify-center shrink-0 size-9 max-md:h-11 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent/60 transition-colors"
             >
               <ImagePlus size={18} />
             </button>
 
-            <div ref={scrollSlotRef} hidden={pending > 0} />
+            <ComposerOptions />
+            <div className="ml-auto shrink-0" ref={scrollSlotRef} hidden={pending > 0} />
             {pending > 0 && (
-              <span role="status" className="text-xs text-muted-foreground">正在处理 {pending} 张图片…</span>
+              <span role="status" className="ml-auto text-xs text-muted-foreground truncate">正在处理 {pending} 张图片…</span>
             )}
             {running ? (
               <button
                 type="button"
                 onClick={() => void stop()}
                 title="停止（interrupt，2.5 秒无响应则强制结束）"
-                className="flex items-center gap-1.5 max-md:min-h-11 rounded-lg px-3 py-1.5 text-xs text-destructive border border-destructive/40 hover:bg-destructive/10 transition-colors"
+                aria-label="停止"
+                className="composer-submit flex shrink-0 items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs text-destructive border border-destructive/40 hover:bg-destructive/10 transition-colors"
               >
-                <Square size={12} fill="currentColor" /> 停止
+                <Square size={13} fill="currentColor" /> <span>停止</span>
               </button>
             ) : (
               <button
@@ -232,9 +235,10 @@ export function Composer({ scrollSlotRef }: { scrollSlotRef: (node: HTMLDivEleme
                 onClick={() => void doSend()}
                 disabled={!canSend}
                 title="发送"
-                className="flex items-center gap-1.5 max-md:min-h-11 rounded-xl px-3 py-1.5 text-sm md:text-xs bg-primary text-primary-foreground disabled:opacity-30 hover:brightness-110 transition"
+                aria-label="发送"
+                className="composer-submit flex shrink-0 items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs bg-primary text-primary-foreground disabled:opacity-30 hover:brightness-110 transition"
               >
-                <ArrowUp size={13} strokeWidth={2.5} /> 发送
+                <ArrowUp size={17} strokeWidth={2.5} /> <span>发送</span>
               </button>
             )}
           </div>

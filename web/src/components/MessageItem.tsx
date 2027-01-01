@@ -1,6 +1,6 @@
 /* 单条消息渲染：用户气泡 / 助手块序列 / 系统通知。
  * live 表示这是正在进行的流式回合（工具卡片显示「执行中…」而非「已完成」）。 */
-import { memo } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import { LoaderCircle, RefreshCw, RotateCcw, X } from 'lucide-react';
 import { imageDataUrl } from '@/lib/image';
 import { setState, useStore } from '@/lib/store';
@@ -23,6 +23,22 @@ function messageText(blocks: Block[]) {
     .join('\n\n');
 }
 
+const MathPreview = memo(Markdown);
+
+// 流式公式按 250 毫秒批量排版，避免每个增量都重新解析整篇 Markdown。
+function StreamingMath({ text }: { text: string }) {
+  const [preview, setPreview] = useState(text);
+  const pending = preview !== text;
+  const latest = useRef(text);
+  useEffect(() => { latest.current = text; }, [text]);
+  useEffect(() => {
+    if (!pending) return;
+    const timer = setTimeout(() => setPreview(latest.current), 250);
+    return () => clearTimeout(timer);
+  }, [pending]);
+  return <MathPreview text={preview} />;
+}
+
 const BlockView = memo(function BlockView({
   block,
   live,
@@ -43,10 +59,9 @@ const BlockView = memo(function BlockView({
       />
     );
   }
-  /* 流式中的 text 块（done 显式为 false）渲染纯文本（便宜），之后 markdown 重渲染。
-   * 历史会话的块没有 done 字段（undefined），视为已完成，直接 markdown——
-   * 不能用 !done 判断，否则历史会被误判为流式而显示源码。 */
+  // 普通流式文本保持轻量。历史记录没有 done 字段，视为已完成。
   if (block.done === false) {
+    if (/\$[^$]+\$|\\[)\]]/.test(block.text)) return <StreamingMath text={block.text} />;
     return <div className="whitespace-pre-wrap wrap-anywhere text-[14.5px] leading-[1.75]">{block.text}</div>;
   }
   return <Markdown text={block.text} />;

@@ -157,6 +157,24 @@ body {
   .session-filters [role="group"] button span { display: none; }
 }
 
+/* 输入框工具栏随聊天区域的可用宽度收紧。 */
+.composer-actions .composer-option { height: 36px; max-width: 10rem; }
+@container chat (width < 36rem) {
+  .composer-actions .composer-option { height: 44px; padding-inline: 6px; }
+  .composer-submit { width: 44px; height: 44px; border-radius: 50%; padding: 0; }
+  .composer-submit svg { width: 19px; height: 19px; }
+  .composer-submit span, .return-to-bottom span { display: none; }
+  .return-to-bottom { width: 34px; padding: 0; }
+}
+@container chat (width < 24rem) {
+  .composer-actions { gap: 2px; }
+  .composer-actions .composer-option { padding-inline: 4px; }
+}
+@container chat (width < 22rem) {
+  .composer-option .option-chevron, .composer-option[data-permission] > svg:last-child { display: none; }
+  .composer-actions:has(.return-to-bottom) .effort-title { display: none; }
+}
+
 /* 横屏软键盘打开后，让输入框和发送按钮共享一行，给消息留出空间。 */
 @container chat (height < 20rem) {
   .return-to-bottom span { display: none; }
@@ -171,6 +189,13 @@ body {
   .composer textarea { padding: 6px 10px; max-height: 48px; }
   .composer-actions { padding: 2px 4px; gap: 4px; }
   .composer-actions button { min-height: 40px; }
+  .composer-actions .composer-option { height: 40px; padding-inline: 4px; }
+  .composer-option .option-chevron, .composer-option[data-permission] > svg:last-child { display: none; }
+}
+
+@container chat (height < 20rem) and (width < 36rem) {
+  .composer-option .option-icon, .composer-option .effort-title { display: none; }
+  .composer-actions { gap: 1px; }
 }
 
 @container chat (height < 14rem) and (width > 26rem) {
@@ -267,6 +292,38 @@ body {
 .md td { white-space: normal; }
 .md th { background: var(--panel-2); font-weight: 600; }
 .md pre { margin: 0; }
+
+/* 公式单独滚动。宽度超过气泡时左端可达，短公式保持居中。 */
+.md .formula-inline {
+  display: inline-block;
+  max-width: 100%;
+  padding: 0.14em 0.05em;
+  overflow-x: auto;
+  vertical-align: middle;
+  line-height: 1.3;
+}
+.md .formula-block {
+  display: flex;
+  align-items: center;
+  margin: 0.8em 0;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--panel-2) 48%, transparent);
+}
+.md .formula-scroll {
+  flex: 1;
+  min-width: 0;
+  padding: 0.9em 0.7em;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+}
+.md .formula-block button { align-self: flex-start; }
+.md .formula-scroll .katex-display { width: max-content; min-width: 100%; margin: 0; }
+.md .formula-block .katex { font-size: 1.15em; }
+.md .formula-inline .katex { font-size: 1.06em; }
+.md .formula-inline .katex, .md .formula-scroll .katex { overflow-wrap: normal; white-space: nowrap; }
+.md .math-source { white-space: pre-wrap; }
 
 /* ============ 代码块（头部条 + 复制按钮） ============ */
 .code {

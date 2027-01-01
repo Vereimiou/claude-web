@@ -3,6 +3,7 @@
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
+const fs = require('node:fs');
 
 function parseArgv(list) {
   const out = {};
@@ -26,9 +27,19 @@ const argv = parseArgv(process.argv.slice(2));
 
 const ROOT = path.join(__dirname, '..');
 const WEB_DIST = path.join(ROOT, 'web', 'dist');
-const CLAUDE_HOME = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
+// 共享实例与个人实例不共用历史、搜索、标记、配置或 ACP 数据目录。
+const SHARE = (() => {
+  if (!argv['share-project']) return null;
+  const root = fs.realpathSync.native(argv['share-project']);
+  if (root === path.parse(root).root || !fs.statSync(root).isDirectory() || argv['allow-remote-bypass']) {
+    throw new Error('--share-project 需要单个项目目录且不可解除远程限制');
+  }
+  const key = crypto.createHash('sha256').update(root).digest('hex').slice(0, 24);
+  return { root, key, geminiDir: '.gemini/claude-web/share-' + key };
+})();
+const DATA_DIR = path.join(os.homedir(), '.claude-web', ...(SHARE ? ['shares', SHARE.key] : []));
+const CLAUDE_HOME = SHARE ? path.join(DATA_DIR, 'disabled') : process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
 const PROJECTS_DIR = path.join(CLAUDE_HOME, 'projects');
-const DATA_DIR = path.join(os.homedir(), '.claude-web');
 
 const PORT = Number(argv.port || process.env.PORT || 7788);
 /** 监听地址：默认仅本机。--host 0.0.0.0 暴露到局域网（公网访问请用 --tunnel） */
@@ -48,7 +59,7 @@ const PASSWORD = String(argv.password || process.env.CLAUDE_WEB_PASSWORD || TOKE
 /** 远程加固：开了隧道就认为存在远程访问，默认把「全自动」降级（--allow-remote-bypass 解除）。
  * 'none' 是不拉起隧道的测试值，但同样启用加固语义；
  * 其他部署方式（自建反代、--host 0.0.0.0 等）可用 --secure-remote 显式启用同一策略。 */
-const REMOTE_CAP = !!argv.tunnel || !!argv['secure-remote'];
+const REMOTE_CAP = !!SHARE || !!argv.tunnel || !!argv['secure-remote'];
 const ALLOW_REMOTE_BYPASS = !!argv['allow-remote-bypass'];
 
 /** 只信任明确配置的本机代理。普通直连不读转发头；Cloudflare 专用头不能用于其他代理。 */
@@ -62,5 +73,5 @@ if (!['none', 'loopback', 'cloudflare'].includes(TRUST_PROXY)) {
 module.exports = {
   argv, ROOT, WEB_DIST, CLAUDE_HOME, PROJECTS_DIR, DATA_DIR,
   PORT, HOST, IDLE_TIMEOUT_MIN, PERMISSION_MODES, TOKEN, PASSWORD,
-  REMOTE_CAP, ALLOW_REMOTE_BYPASS, TRUST_PROXY,
+  REMOTE_CAP, ALLOW_REMOTE_BYPASS, TRUST_PROXY, SHARE,
 };

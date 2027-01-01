@@ -1,6 +1,7 @@
 'use strict';
 /* Antigravity CLI 的 Agent Client Protocol (ACP v1)。CLI 自己负责文件和终端操作。 */
 const { configOption, antigravityVariant } = require('./model-options');
+const { SHARE } = require('./config');
 const modes = { manual: 'default', acceptEdits: 'accept-edits', plan: 'plan' };
 
 const nonempty = value => typeof value === 'string' && !!value.trim();
@@ -150,6 +151,14 @@ function antigravity(ctx) {
     const no = once('reject_once');
     const answer = optionId => respond({ outcome: optionId
       ? { outcome: 'selected', optionId } : { outcome: 'cancelled' } });
+    if (SHARE && !(call?.kind === 'execute' && call.name === 'run_command'
+        && call.rawInput?.BypassSandbox === false && call.args?.BypassSandbox === false
+        && call.args.CommandLine === call.rawInput.CommandLine && nonempty(call.rawInput.CommandLine))) {
+      // 项目内的读写由 CLI 直接处理。访客只能确认明确在沙箱内运行的命令。
+      answer(no);
+      ctx.notice?.('共享项目不允许额外授权，已拒绝本次操作。');
+      return true;
+    }
     if (p.sessionId !== sessionId || !ctx.turn || !call?.toolCallId || !yes || ctx.stopping) {
       answer(null);
       return true;

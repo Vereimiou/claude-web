@@ -137,17 +137,17 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     if (!(await waitStatus('生成中', 10000))) throw new Error('未进入生成中');
 
     /* 生成中切权限到「只读规划」 */
-    await click(`document.querySelector('header [role="combobox"]')`);
+    await click(`document.querySelector('.composer [data-permission]')`);
     await sleep(500);
     await click(`[...document.querySelectorAll('[role="option"]')].find(o => o.textContent.includes('只读规划'))`);
     await sleep(300);
-    const selectedDuringReply = await evaluate(`document.querySelector('header [role="combobox"]').textContent.trim()`);
+    const selectedDuringReply = await evaluate(`document.querySelector('.composer [data-permission]').textContent.trim()`);
     console.log('生成中选择:', selectedDuringReply);
 
     /* 等本轮结束（mock 约 2~3s），检查下拉框不被回弹 */
     if (!(await waitStatus('空闲', 20000))) throw new Error('第一轮未完成');
     await sleep(500);
-    const modeAfterCompletion = await evaluate(`document.querySelector('header [role="combobox"]').textContent.trim()`);
+    const modeAfterCompletion = await evaluate(`document.querySelector('.composer [data-permission]').textContent.trim()`);
     console.log('本轮结束后下拉框:', modeAfterCompletion);
     const notReverted = modeAfterCompletion === '只读规划';
 
@@ -184,7 +184,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       await waitForJs(`window.__cw.useStore.getState().settings.defPerm === '${mode}' && !document.querySelector('[role="dialog"]')`, '设置保存并关闭弹窗');
     };
     await saveDefault('plan', '只读规划');
-    await click(`document.querySelector('header [role="combobox"]')`);
+    await click(`document.querySelector('.composer [data-permission]')`);
     await sleep(200);
     await click(`[...document.querySelectorAll('[role="option"]')].find(o => o.textContent.trim() === '全自动')`);
     await waitForJs(`window.__cw.useStore.getState().mode === 'bypassPermissions' && !document.querySelector('[role="listbox"]')`, '旧会话切为全自动');
@@ -208,7 +208,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       if (emptyState) break;
       await sleep(100);
     }
-    const modeAfterEmptyState = await evaluate(`document.querySelector('header [role="combobox"]').textContent.trim()`);
+    const modeAfterEmptyState = await evaluate(`document.querySelector('.composer [data-permission]').textContent.trim()`);
     await typeIn('textarea', 'CDP-PERM 默认权限首条');
     await waitForJs(`!document.querySelector('button[title="发送"]').disabled && document.querySelector('textarea').value === 'CDP-PERM 默认权限首条'`, '首条消息可发送');
     await click(`[...document.querySelectorAll('button')].find(x => x.title === '发送')`);
@@ -262,7 +262,11 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       send, evaluate, click, typeIn, waitFor: waitForJs, decisions,
     });
     await folderChecks.checkRemote({ roots, send, evaluate, click, typeIn, waitFor: waitForJs, frames });
-    await require('./provider-browser-checks')({ send, evaluate, click, typeIn, waitFor: waitForJs });
+    const config = path.join(TMP, '.gemini', 'config', 'projects');
+    fs.mkdirSync(config, { recursive: true });
+    fs.writeFileSync(path.join(config, 'desktop.json'), JSON.stringify({ name: '桌面示例项目', id: 'desktop',
+      projectResources: { resources: [{ folderUri: require('node:url').pathToFileURL(roots[1]).href }] } }));
+    await require('./provider-browser-checks')({ send, evaluate, click, typeIn, waitFor: waitForJs, project: roots[1] });
     console.log('JS 异常:', jsErrors.length ? jsErrors : '无');
 
     const pass = notReverted && msg2 && isNewProc && hasPlan

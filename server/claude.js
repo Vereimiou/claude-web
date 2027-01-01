@@ -14,6 +14,7 @@ const { providers, buildEnv, command } = require('./providers');
 const { createAgent } = require('./agent');
 const { observeClaudeQuota } = require('./quota');
 const { sessionProvider, resolveTranscript } = require('./transcripts');
+const { copyArgs } = require('./desktop-agy');
 
 function log(...args) { console.log('[claude-web]', ...args); }
 
@@ -192,7 +193,9 @@ function buildArgs(chat) {
   });
   if (chat.provider === 'codex') return ['app-server'];
   if (chat.provider === 'antigravity') {
-    return effective.permissionMode === 'bypassPermissions' ? ['acp', '--dangerously-skip-permissions'] : ['acp'];
+    const args = ['acp', ...copyArgs(chat.sessionId)];
+    if (effective.permissionMode === 'bypassPermissions') args.push('--dangerously-skip-permissions');
+    return args;
   }
   const a = [
     '-p',

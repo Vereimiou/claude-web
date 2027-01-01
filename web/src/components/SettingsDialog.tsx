@@ -1,7 +1,7 @@
 /* 设置弹窗：模型、额外参数、默认权限模式。远程和本地分别储存偏好。
- * 无 chatId 时默认权限立即生效；有 chatId 时由顶栏下拉控制、下条消息生效。 */
-import { useEffect, useState } from 'react';
-import { api } from '@/lib/api';
+ * 无 chatId 时默认权限立即生效；有 chatId 时由输入框下方的权限菜单控制、下条消息生效。 */
+import { useState } from 'react';
+import { modelSelection, useModelOptions } from '@/lib/model-options';
 import { getState, saveSettings, setState, useStore, type Settings } from '@/lib/store';
 import { persist, setHint } from '@/lib/sessions';
 import { effortLabel, permissionLabel, providerLabel } from '@/lib/providers';
@@ -18,37 +18,6 @@ import {
 const DEFAULT_PERMS = ['bypassPermissions', 'manual', 'acceptEdits', 'default', 'plan'];
 const SELECT_STYLE = 'block h-11 md:h-9 w-full min-w-0 truncate rounded-md border border-border bg-secondary px-2 text-base md:text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-65';
 
-type Option = { id: string; label: string };
-type Efforts = { efforts?: Option[]; defaultEffort?: string };
-type ModelOptions = Efforts & { models: (Option & Efforts)[]; currentModel?: string };
-
-function useModelOptions() {
-  const enabled = useStore(s => !!s.boot?.modelOptions);
-  const provider = useStore(s => s.provider);
-  const [options, setOptions] = useState<ModelOptions>();
-  const [failed, setFailed] = useState(false);
-  const [attempt, setAttempt] = useState(0);
-
-  // 每次打开只查询一次，输入模型 ID 时无需逐字启动 CLI。
-  useEffect(() => {
-    if (!enabled) return;
-    const controller = new AbortController();
-    void api<ModelOptions>('/api/cli/models', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ provider }),
-      signal: controller.signal,
-    }).then(data => {
-      if (!Array.isArray(data?.models)) throw new Error('模型列表格式无效');
-      if (!controller.signal.aborted) setOptions(data);
-    }).catch(() => {
-      if (!controller.signal.aborted) setFailed(true);
-    });
-    return () => controller.abort();
-  }, [enabled, provider, attempt]);
-
-  return { enabled, options, failed, retry: () => { setFailed(false); setAttempt(n => n + 1); } };
-}
-
 function SettingsForm({
   settings,
   permModes,
@@ -60,9 +29,7 @@ function SettingsForm({
   const [effort, setEffort] = useState(settings.effort || '');
   const { enabled, options, failed, retry } = useModelOptions();
   const modelId = model.trim();
-  const defaultModel = options?.models.find(m => m.id === options.currentModel);
-  const selectedModel = modelId ? options?.models.find(m => m.id === modelId) : defaultModel;
-  const efforts = selectedModel?.efforts ?? (modelId ? [] : options?.efforts ?? []);
+  const { defaultModel, selectedModel, efforts } = modelSelection(options, modelId);
   // Codex 的 model/list 返回推荐值，用户配置可能另有指定。
   const provider = useStore(s => s.provider);
   const defaultEffort = provider === 'antigravity' ? selectedModel?.defaultEffort : undefined;

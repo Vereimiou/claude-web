@@ -20,6 +20,7 @@ if (args[0] === 'usage') {
   return;
 }
 const acp = args[0] === 'acp';
+const copy = args[args.indexOf('--app-data-dir') + 1]?.match(/^claude-web\/([a-f0-9-]{36})-\d+$/)?.[1];
 if (!acp && args[0] !== 'app-server') throw new Error('unexpected subcommand');
 const provider = acp ? 'antigravity' : 'codex';
 const separateTurns = process.env.MOCK_HISTORY === 'turns';
@@ -115,6 +116,9 @@ createInterface({ input: process.stdin }).on('line', line => {
       protocolVersion: 1, agentCapabilities: { promptCapabilities: { image: process.env.MOCK_NO_IMAGES !== '1' }, sessionCapabilities: { resume: {} } },
     } : { userAgent: 'codex' });
     case 'initialized': return;
+    case 'project/list': return respond(id, { data: [
+      { id: 'mock-project', name: '桌面工作区', roots: [{ path: process.env.MOCK_PROJECT_DIR }, { path: process.cwd() }] },
+    ] });
     case 'thread/list': return respond(id, { data: [
       ...(separateTurns ? [{ id: 'moved', cwd: process.cwd(), updatedAt: 1700000000 }] : []),
       { id: 'terminal', cwd: process.cwd(), updatedAt: 1700000000, preview: '终端测试' },
@@ -135,6 +139,7 @@ createInterface({ input: process.stdin }).on('line', line => {
       { type: 'agentMessage', text: '终端回复' },
     ] }] } });
     case 'session/list': return respond(id, { sessions: [
+      ...(copy ? [{ sessionId: copy, cwd: process.cwd(), title: '桌面对话' }] : []),
       ...(separateTurns ? [{ sessionId: 'moved', cwd: process.cwd() }] : []),
       { sessionId: 'terminal', cwd: process.cwd(), title: '终端测试', updatedAt: '2026-01-01T13:02:00Z' },
       { sessionId: 'foreign', cwd: '/other', title: '其他项目' },

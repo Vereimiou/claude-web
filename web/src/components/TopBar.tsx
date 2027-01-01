@@ -1,17 +1,13 @@
-/* 顶栏：☰(移动端)、cwd、会话/模型元信息、状态 pill、成本 pill、权限模式下拉、设置按钮 */
-import { ChevronDown, Ellipsis, LogOut, Menu, Moon, Power, Settings as SettingsIcon, Sun } from 'lucide-react';
+/* 顶栏：☰(移动端)、cwd、会话/模型元信息、状态 pill、成本 pill、设置按钮 */
+import { ChevronDown, Ellipsis, FolderOpen, LogOut, Menu, Moon, Power, Settings as SettingsIcon, Sun } from 'lucide-react';
 import { DropdownMenu } from 'radix-ui';
 import { setState, useStore } from '@/lib/store';
-import { persist, setHint } from '@/lib/sessions';
-import { effortLabel, permissionLabel, providerLabel } from '@/lib/providers';
+import { effortLabel, providerLabel } from '@/lib/providers';
 import { ProviderIcon } from '@/components/ProviderIcon';
 import { QuotaButton } from '@/components/QuotaButton';
 import { closeChatSSE, closeProcess } from '@/lib/stream';
 import { toggleTheme } from '@/lib/theme';
 import { cn } from '@/lib/utils';
-import {
-  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
-} from '@/components/ui/select';
 
 const STATUS_TEXT: Record<string, string> = {
   idle: '空闲',
@@ -19,8 +15,6 @@ const STATUS_TEXT: Record<string, string> = {
   running: '生成中',
   error: '出错',
 };
-
-const DEFAULT_PERMS = ['bypassPermissions', 'manual', 'acceptEdits', 'default', 'plan'];
 
 function resolveContextWindow(modelId: string, specifiedModel: string, tokens: number, reported: number): number {
   if (reported > 0 && reported >= tokens) return reported;
@@ -49,14 +43,12 @@ export function TopBar() {
   const cost = useStore((s) => s.cost);
   const contextTokens = useStore((s) => s.contextTokens);
   const contextWindow = useStore((s) => s.contextWindow);
-  const mode = useStore((s) => s.mode);
   const theme = useStore((s) => s.theme);
   const boot = useStore((s) => s.boot);
   const provider = useStore(s => s.provider);
   const cli = boot?.providers?.find(p => p.id === provider);
   const loggedOut = useStore(s => s.loginRequired);
   const showQuota = !!(boot?.quota && cli?.version && !loggedOut);
-  const permModes = cli?.permissionModes ?? boot?.permissionModes ?? DEFAULT_PERMS;
   const cookieAuth = boot?.cookieAuth;
 
   const logout = async () => {
@@ -75,7 +67,7 @@ export function TopBar() {
   ].filter(Boolean).join(' · ');
 
   const effort = effortLabel(activeEffort || specifiedEffort || '');
-  const mobileDetails = [effort, ctxPct && `上下文 ${estimate}${ctxPct}%`].filter(Boolean).join(' · ');
+  const mobileDetails = [specifiedModel || modelId, ctxPct && `上下文 ${estimate}${ctxPct}%`].filter(Boolean).join(' · ');
   const metaBits = [
     cli?.name ?? providerLabel[provider],
     effort ? `思考 ${effort}` : boot?.modelOptions ? '思考 默认' : '',
@@ -84,7 +76,7 @@ export function TopBar() {
     specifiedModel && specifiedModel !== modelId ? `指定 ${specifiedModel}` : '',
     sessionId ? `会话 ${sessionId.split(':').at(-1)?.slice(0, 8)}` : '',
   ].filter(Boolean).join(' · ');
-  const folder = cwd.split(/[\\/]/).filter(Boolean).at(-1) || cwd || '未选择工作目录';
+  const folder = boot?.sharedProject || cwd.split(/[\\/]/).filter(Boolean).at(-1) || cwd || '未选择工作目录';
   const actions = [
     ...(procAlive ? [{
       label: '释放后台进程', title: '释放后台进程（保留对话记录，下次发消息自动恢复）',
@@ -110,26 +102,31 @@ export function TopBar() {
         <Menu size={18} />
       </button>
 
-      <button type="button" className="flex-1 min-w-0 text-left group py-1.5"
-        title="选择模型和思考强度" onClick={() => setState({ settingsOpen: true })}>
-        <span className="block font-mono text-xs truncate" title={cwd}>
-          <span className="lg:hidden">{folder}</span>
-          <span className="hidden lg:inline">{cwd || '未选择工作目录'}</span>
-        </span>
-        <span className="flex items-center gap-1 text-xs text-muted-foreground group-hover:text-foreground">
-          <ProviderIcon provider={provider} className="size-3.5 shrink-0" />
-          <span className="hidden lg:block truncate" title={metaBits}>{metaBits}</span>
-          {showQuota && status !== 'idle' ? (
-            <span className={cn('lg:hidden truncate', status === 'error' ? 'text-destructive' : waiting ? 'text-amber' : 'text-primary')}>
-              {waiting ? '等待审批' : STATUS_TEXT[status]}
-            </span>
-          ) : <span className={cn('lg:hidden truncate', ctxPct >= 85 && 'text-destructive')}>
-            <span className={cn(mobileDetails && 'max-sm:sr-only')}>{providerLabel[provider]}{mobileDetails && ' · '}</span>
-            {mobileDetails}
-          </span>}
-          <ChevronDown size={12} className="shrink-0" />
-        </span>
-      </button>
+      <div className="flex-1 min-w-0">
+        <button type="button" disabled={!boot?.projects}
+          className="flex h-6 max-w-full items-center gap-1 text-xs enabled:hover:text-primary"
+          title={boot?.sharedProject ? '项目历史' : '切换项目'} onClick={() => setState({ newChatOpen: 'projects' })}>
+          {boot?.projects && <FolderOpen className="size-3.5 shrink-0" />}
+          <span className="lg:hidden truncate" title={cwd}>{folder}</span>
+          <span className="hidden lg:inline truncate">{boot?.sharedProject || cwd || '未选择工作目录'}</span>
+        </button>
+        <button type="button" className="block h-6 max-w-full text-left group"
+          title="选择模型" onClick={() => setState({ settingsOpen: true })}>
+          <span className="flex items-center gap-1 text-xs text-muted-foreground group-hover:text-foreground">
+            <ProviderIcon provider={provider} className="size-3.5 shrink-0" />
+            <span className="hidden lg:block truncate" title={metaBits}>{metaBits}</span>
+            {showQuota && status !== 'idle' ? (
+              <span className={cn('lg:hidden truncate', status === 'error' ? 'text-destructive' : waiting ? 'text-amber' : 'text-primary')}>
+                {waiting ? '等待审批' : STATUS_TEXT[status]}
+              </span>
+            ) : <span className={cn('lg:hidden truncate', ctxPct >= 85 && 'text-destructive')}>
+              <span className={cn(mobileDetails && 'max-sm:sr-only')}>{providerLabel[provider]}{mobileDetails && ' · '}</span>
+              {mobileDetails}
+            </span>}
+            <ChevronDown size={12} className="shrink-0" />
+          </span>
+        </button>
+      </div>
 
       <div className="flex items-center gap-1 lg:gap-2 shrink-0">
         {showQuota && <QuotaButton key={provider} provider={provider} />}
@@ -161,28 +158,6 @@ export function TopBar() {
             {estimate}{formatCompactTokens(contextTokens)}{ctxPct ? ` · ${ctxPct}%` : ' tokens'}
           </span>
         )}
-
-        <Select
-          disabled={!boot}
-          value={mode}
-          onValueChange={(v) => {
-            // modeUserSet：用户显式选择后，state 广播不再覆盖（广播的是进程实际配置）
-            setState({ mode: v, modeUserSet: true });
-            persist();
-            setHint('权限模式已切换，下一条消息生效');
-          }}
-        >
-          <SelectTrigger className="h-8 w-[110px] max-sm:w-[96px] max-sm:px-2 max-sm:gap-1 text-xs border-border bg-transparent">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {permModes.map((m) => (
-              <SelectItem key={m} value={m} className="text-xs">
-                {permissionLabel(provider, m)}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
 
         {actions.map(({ label, title, icon: Icon, run, color }) => (
           <button

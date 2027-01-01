@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execHelper } = require('./cli-helpers');
-const { argv, PERMISSION_MODES, REMOTE_CAP, ALLOW_REMOTE_BYPASS } = require('./config');
+const { argv, PERMISSION_MODES, REMOTE_CAP, ALLOW_REMOTE_BYPASS, SHARE } = require('./config');
 
 const windows = process.platform === 'win32';
 const home = os.homedir();
@@ -89,7 +89,15 @@ const providers = {
     argv.agy || argv.antigravity || process.env.AGY_EXE || process.env.ANTIGRAVITY_EXE), modes: rpcModes },
 };
 
+if (SHARE) {
+  providers.claude.bin = providers.codex.bin = null;
+  providers.antigravity.modes = ['manual', 'plan'];
+}
+
 function command(provider, args) {
+  if (SHARE && provider === 'antigravity' && args[0] === 'acp') {
+    args = [...args, '--sandbox', '--gemini-dir', SHARE.geminiDir];
+  }
   const { bin } = providers[provider];
   if (!bin) throw new Error('未检测到 ' + providers[provider].name + '，请运行 npm run doctor');
   return /\.(cjs|mjs|js)$/i.test(bin) ? { cmd: process.execPath, args: [bin, ...args] } : { cmd: bin, args };

@@ -50,10 +50,11 @@ function createRpc(acp, write) {
     pending.clear();
   }
 
-  async function initialize() {
+  async function initialize({ experimentalApi = false } = {}) {
     const clientInfo = { name: 'claude_web', version: '2.0.0' };
     if (acp) return call('initialize', { protocolVersion: 1, clientCapabilities: {}, clientInfo });
-    await call('initialize', { clientInfo: { ...clientInfo, title: 'Claude Web' } });
+    await call('initialize', { clientInfo: { ...clientInfo, title: 'Claude Web' },
+      ...(experimentalApi && { capabilities: { experimentalApi: true } }) });
     send({ method: 'initialized', params: {} });
   }
 

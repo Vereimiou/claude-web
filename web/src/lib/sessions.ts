@@ -245,6 +245,7 @@ export function startNewChat(cwd: string, provider: Provider) {
   // 欢迎页允许先写后选目录，只转移无会话的草稿，仍由用户主动发送。
   const welcomeDraft = !st.chatId && st.drafts[''];
   const settings = settingsFor(st.boot, provider);
+  const keepMode = !st.chatId && st.modeUserSet && st.provider === provider;
   setState({
     chatId, provider, settings, modelId: '', activeEffort: '',
     ...(welcomeDraft && { drafts: { ...st.drafts, '': '', [chatId]: welcomeDraft } }),
@@ -257,8 +258,8 @@ export function startNewChat(cwd: string, provider: Provider) {
     status: 'idle',
     procAlive: false,
     runningInfo: null,
-    mode: settings.defPerm,
-    modeUserSet: false, // 新对话先用本地默认值；进程启动后再同步实际配置
+    mode: keepMode ? st.mode : settings.defPerm,
+    modeUserSet: keepMode,
     messages: [],
     searchTarget: undefined,
     histSig: '',

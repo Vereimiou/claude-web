@@ -23,6 +23,8 @@ export interface BootInfo {
   platform: string;
   remoteCap?: boolean;
   remoteFolders?: boolean;
+  projects?: boolean;
+  sharedProject?: string;
   maxMessageBytes?: number;
   deliveryEpoch?: string;
   cookieAuth?: boolean;

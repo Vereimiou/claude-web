@@ -203,11 +203,13 @@ function SearchTarget({ match, located, children }: { match: string; located: Re
 
 function EmptyState({ hasChat }: { hasChat: boolean }) {
   const provider = useStore(s => s.provider);
+  const shared = useStore(s => s.boot?.sharedProject);
   return (
     <div className="h-full overflow-y-auto text-muted-foreground select-none">
       <div className="min-h-full flex flex-col items-center justify-center gap-3 p-3 text-center">
         <ProviderIcon provider={provider} className="size-12 text-foreground" />
-        <div className="text-base font-medium text-foreground">开始一个新的对话</div>
+        <div className="text-base font-medium text-foreground">{shared ? shared + ' · 共享项目' : '开始一个新的对话'}</div>
+        {shared && <p className="max-w-xs text-xs leading-relaxed">成员共享对话和项目文件，修改会直接生效。</p>}
         {hasChat ? (
           <div className="text-xs">
             <span className="pointer-coarse:hidden">Enter 发送 · Shift+Enter 换行</span>
@@ -216,7 +218,7 @@ function EmptyState({ hasChat }: { hasChat: boolean }) {
         ) : (
           <button type="button" onClick={() => setState({ newChatOpen: true })}
             className="flex min-h-11 items-center gap-2 rounded-xl border border-border bg-card px-4 text-sm text-foreground hover:bg-accent">
-            <FolderOpen size={16} /> 选择工作目录
+            <FolderOpen size={16} /> {shared ? '查看历史或新建对话' : '选择工作目录'}
           </button>
         )}
       </div>

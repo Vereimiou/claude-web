@@ -101,6 +101,43 @@ server.on('upgrade', (req, socket, head) => {
     chatId: 'render-test', cwd: ${JSON.stringify(ROOT)}, status: 'idle', runningInfo: null,
     drafts: { 'render-test': '保留草稿' }, messages: ${JSON.stringify(messages)}
   }); true`);
+  // 覆盖实际模型常用的两套定界符、同一行双美元、价格、代码与未闭合公式。
+  await cdp('Emulation.setDeviceMetricsOverride', { width: 320, height: 760, deviceScaleFactor: 1, mobile: true });
+  const math = [
+    '价格 $5 到 $10。行内 $x_i^2$ 与 \\(\\alpha + \\beta\\)。',
+    '$$\\frac{a}{b} + ' + 'x_1+x_2+'.repeat(12) + 'x_n$$',
+    '\\[\\sum_{i=1}^n i\\]',
+    '$$\n\\begin{aligned}a&=b+c\\\\ d&=e\\end{aligned}\n$$',
+    '\x60$code$\x60 和 \x60\\(not_math\\)\x60',
+    '\x60\x60\x60js\nconst p = "$price$";\n\x60\x60\x60',
+    '异常 $\\notASupportedMacro{a}$ 和未闭合 $x+',
+  ].join('\n\n');
+  await setMessages([{ key: 50, role: 'assistant', blocks: [{ type: 'text', text: math }] }]);
+  await waitFor(() => evaluate('document.querySelectorAll(".katex").length === 5'), '公式渲染');
+  const rendered = await evaluate('(' + (() => {
+    const el = document.querySelector('.formula-scroll');
+    const left = el.querySelector('.katex-display').getBoundingClientRect().left;
+    el.scrollLeft = el.scrollWidth;
+    return {
+      inline: document.querySelectorAll('.formula-inline').length, blocks: document.querySelectorAll('.formula-block').length,
+      copy: document.querySelectorAll('[aria-label="复制 LaTeX 公式"]').length, scrolls: el.scrollLeft > 0,
+      width: document.querySelector('.md').scrollWidth <= document.querySelector('.md').clientWidth + 1,
+      left: left >= el.getBoundingClientRect().left - 1, right: el.querySelector('.katex-display').getBoundingClientRect().right <= el.getBoundingClientRect().right + 1,
+      code: [...document.querySelectorAll('.md code')].map(n => n.textContent).join(' '),
+      text: document.querySelector('.md').textContent,
+    };
+  }).toString() + ')()');
+  assert.equal(rendered.inline, 2);
+  assert.equal(rendered.blocks, 3);
+  assert.equal(rendered.copy, 3);
+  assert.ok(rendered.scrolls && rendered.width && rendered.left && rendered.right);
+  for (const part of ['$code$', '\\(not_math\\)', '$price$', '\\notASupportedMacro']) assert.ok(rendered.code.includes(part), part);
+  assert.ok(rendered.text.includes('$5 到 $10') && rendered.text.includes('$x+'));
+  await setMessages([{ key: 51, role: 'assistant', blocks: [{ type: 'text', text: '流式 $E=mc^2$', done: false }] }]);
+  await waitFor(() => evaluate('document.querySelectorAll(".katex").length === 1'), '流式公式渲染');
+  await cdp('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1200, deviceScaleFactor: 1, mobile: false });
+  console.log('✅ 公式、代码、价格与未闭合输入分别处理，320px 长公式可滑到两端并保留复制按钮');
+
   await setMessages([{ key: 1, role: 'assistant', blocks: [
     tool('same', 'Edit', { file_path: 'same.txt', old_string: 'unchanged', new_string: 'unchanged' }),
     tool('empty', 'Write', { file_path: 'empty.txt', content: '' }),

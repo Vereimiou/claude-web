@@ -4,6 +4,7 @@ const { createRpc } = require('./rpc');
 const { createTurn } = require('./agent-turn');
 const { codex } = require('./codex');
 const { antigravity } = require('./antigravity');
+const { copyInfo } = require('./desktop-agy');
 
 // 进程与一次初始化绑定。重启、停止和回收后，旧进程的异步回调不能再发起新一轮。
 function createAgent({ chat, approvals, write, emit, fail, notice }) {
@@ -16,12 +17,12 @@ function createAgent({ chat, approvals, write, emit, fail, notice }) {
   async function send(req, message, publish) {
     try {
       if (!session) {
-        const resume = chat.sessionId && nativeId(chat.sessionId);
+        const resume = chat.sessionId && (copyInfo(chat.sessionId)?.id || nativeId(chat.sessionId));
         session = await client.open(chat, resume, req);
         if (closed || ctx.stopping) return;
         if (!validNativeId(session.id) || (resume && resume !== session.id)) throw new Error('CLI 返回了不匹配的会话 ID');
       } else client.validate?.(req);
-      const id = chat.provider + ':' + session.id;
+      const id = chat.sessionId || chat.provider + ':' + session.id;
       chat.recordKey = appendWebRecords(id, chat.recordKey, [{ type: 'user', cwd: chat.cwd, message }]);
       publish();
       if (!chat.ready) emit({ type: 'system', subtype: 'init', session_id: id, model: session.model, effort: session.effort });

@@ -9,11 +9,12 @@ const { buildEnv, command } = require('./providers');
 const { createRpc } = require('./rpc');
 const { trackHelper } = require('./cli-helpers');
 
-async function withCliRpc(provider, signal = AbortSignal.timeout(20000), callback, { project, handler } = {}) {
+async function withCliRpc(provider, signal = AbortSignal.timeout(20000), callback,
+  { project, handler, experimentalApi, acpArgs = [] } = {}) {
   if (!['antigravity', 'codex'].includes(provider)) throw new Error('不支持此 CLI');
   signal.throwIfAborted();
   const acp = provider === 'antigravity';
-  const { cmd, args } = command(provider, [acp ? 'acp' : 'app-server']);
+  const { cmd, args } = command(provider, acp ? ['acp', ...acpArgs] : ['app-server']);
   const cwd = project ?? fs.mkdtempSync(path.join(os.tmpdir(), 'cw-probe-'));
   const cleanup = project != null ? undefined : () => fs.promises.rm(cwd, { recursive: true, force: true, maxRetries: 2 });
   let proc;
@@ -40,7 +41,7 @@ async function withCliRpc(provider, signal = AbortSignal.timeout(20000), callbac
   proc.once('close', rpc.close);
   signal.addEventListener('abort', rpc.close, { once: true });
   try {
-    const init = await rpc.initialize();
+    const init = await rpc.initialize({ experimentalApi });
     const result = await callback(rpc, init, cwd);
     signal.throwIfAborted();
     return result;

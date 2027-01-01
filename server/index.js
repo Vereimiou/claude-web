@@ -4,6 +4,7 @@
  *   GET  /api/sessions          历史会话列表
  *   POST /api/cli/models        查询 CLI 可选模型与思考强度
  *   POST /api/cli/quota         查询当前 CLI 账号的剩余额度和重置时间
+ *   POST /api/cli/projects      列出所选 CLI 的本机项目
  *   POST /api/cli/sessions      查看指定目录的终端会话，传 sessionId 则导入该会话的文本记录
  *   POST /api/sessions/search   历史消息全文搜索 {query,favoritesOnly?,offset?}
  *   GET  /api/session?id=       单个会话回放
@@ -28,7 +29,7 @@ const express = require('express');
 const {
   argv, ROOT, WEB_DIST, CLAUDE_HOME, PROJECTS_DIR,
   PORT, HOST, TOKEN, PASSWORD,
-  REMOTE_CAP, ALLOW_REMOTE_BYPASS,
+  REMOTE_CAP, ALLOW_REMOTE_BYPASS, SHARE,
 } = require('./config');
 const {
   scanSessions, resolveTranscript, readSession, renameSession, deleteSessionFile, watchTranscripts, validNativeId,
@@ -57,7 +58,9 @@ const audit = require('./audit');
 const { startTunnel } = require('./tunnel');
 const { createDeliveryLedger } = require('./delivery');
 const { validDecision } = require('./approvals');
-const { createFolderBrowser } = require('./folders');
+const { createFolderBrowser, createRoots } = require('./folders');
+const { createProjects } = require('./projects');
+const projects = createProjects(REMOTE_CAP ? createRoots(SHARE ? [SHARE.root] : argv['browse-root']) : null);
 const deliveries = createDeliveryLedger();
 
 function exists(p) { try { fs.accessSync(p); return true; } catch { return false; } }
@@ -118,6 +121,13 @@ app.post('/api/logout', (req, res) => {
 });
 
 app.use('/api', auth); // 除 login/logout 外所有 API 都要令牌或会话
+if (SHARE) app.use('/api', (req, res, next) => {
+  if ((req.body?.provider !== undefined && req.body.provider !== 'antigravity')
+      || ['/cli/quota', '/folders', '/pick-folder'].includes(req.path.toLowerCase().replace(/\/$/, ''))) {
+    return res.status(403).json({ error: '此入口只开放指定的 Antigravity 项目。' });
+  }
+  next();
+});
 
 /* WebSocket 与 HTTP 共用同一个 server（升级请求在 handleUpgrade 里单独鉴权） */
 const server = http.createServer(app);
@@ -167,19 +177,21 @@ app.get('/api/bootstrap', async (req, res) => {
   const list = await probeProviders();
   const claude = list.find(p => p.id === 'claude');
   res.json({
-    providers: list,
+    providers: SHARE ? list.filter(p => p.id === 'antigravity') : list,
+    projects: true,
+    sharedProject: SHARE ? path.basename(SHARE.root) : undefined,
     modelOptions: true,
-    quota: true,
+    quota: !SHARE,
     // 保留原字段，旧页面仍按 Claude 的能力工作。
     claude: claude.bin,
     claudeVersion: claude.version,
     claudeHome: CLAUDE_HOME,
-    defaultCwd: process.cwd(),
+    defaultCwd: SHARE?.root || process.cwd(),
     home: os.homedir(),
     permissionModes: claude.permissionModes,
     platform: process.platform,
     remoteCap: REMOTE_CAP,
-    remoteFolders: REMOTE_CAP,
+    remoteFolders: REMOTE_CAP && !SHARE,
     maxMessageBytes: MAX_MESSAGE_BYTES,
     deliveryEpoch: deliveries.epoch,
     cookieAuth: checkSession(parseCookies(req)[COOKIE_NAME]),
@@ -260,10 +272,32 @@ app.post('/api/cli/quota', async (req, res) => {
   }
 });
 
+app.post('/api/cli/projects', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const { provider } = req.body || {};
+  if (typeof provider !== 'string' || !Object.hasOwn(providers, provider) || !providers[provider].bin) {
+    return res.status(400).json({ error: '请检查所选 CLI' });
+  }
+  const controller = new AbortController();
+  res.once('close', () => controller.abort());
+  try {
+    const data = await projects.list(provider, AbortSignal.any([controller.signal, AbortSignal.timeout(20000)]));
+    if (!res.destroyed) res.json(data);
+  } catch {
+    if (!res.destroyed) res.status(503).json({ error: '无法读取项目，请检查主机上的 CLI 和登录状态。' });
+  }
+});
+
 app.post('/api/cli/sessions', async (req, res) => {
   res.set('Cache-Control', 'no-store');
-  const { provider, cwd, cursor, sessionId } = req.body || {};
-  if (!['codex', 'antigravity'].includes(provider) || typeof cwd !== 'string' || !cwd || !isDirectory(cwd)
+  const { provider, cwd, cursor, sessionId, projectId, source } = req.body || {};
+  if (SHARE && !projectId && projects.resolve(cwd) !== SHARE.root) {
+    return res.status(403).json({ error: '不能访问其他项目。' });
+  }
+  const valid = projectId != null
+    ? typeof projectId === 'string' && /^[a-f0-9]{64}$/.test(projectId) && ['claude', 'codex', 'antigravity'].includes(provider)
+    : ['codex', 'antigravity'].includes(provider) && typeof cwd === 'string' && cwd && isDirectory(cwd);
+  if (!valid || (source !== undefined && (!projectId || source !== 'desktop'))
       || (cursor != null && (typeof cursor !== 'string' || cursor.length > 4096))
       || (sessionId != null && !validNativeId(sessionId))) {
     return res.status(400).json({ error: '请检查 CLI、工作目录和会话标识' });
@@ -271,7 +305,9 @@ app.post('/api/cli/sessions', async (req, res) => {
   const controller = new AbortController();
   res.once('close', () => controller.abort());
   try {
-    const data = await readNativeSessions({ provider, cwd: path.resolve(cwd), cursor, sessionId }, controller.signal);
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(60000)]);
+    const data = projectId ? await projects.history({ provider, projectId, cursor, sessionId, source }, signal)
+      : await readNativeSessions({ provider, cwd: path.resolve(cwd), cursor, sessionId }, signal);
     if (!res.destroyed) res.json(data);
   } catch (err) {
     if (!res.destroyed) res.status(409).json({ error: '无法读取终端会话：' + err.message });
@@ -393,7 +429,7 @@ function handleUpgrade(req, socket, head) {
       socket.destroy();
       return;
     }
-    const chat = getChat(chatId, url.searchParams.get('cwd') || '');
+    const chat = getChat(chatId, SHARE?.root || url.searchParams.get('cwd') || '');
     wss.handleUpgrade(req, socket, head, (ws) => {
       ws.pageId = url.searchParams.get('pageId');
       onUpgrade(ws, chat.clients);
@@ -451,6 +487,10 @@ app.post('/api/chat', async (req, res) => {
     return res.status(400).json({ error: '消息内容不能为空' });
   }
   const provider = body.provider === undefined ? 'claude' : body.provider;
+  if (SHARE && (provider !== 'antigravity' || projects.resolve(body.cwd) !== SHARE.root
+      || body.extraArgs || (body.permissionMode && !['manual', 'plan'].includes(body.permissionMode)))) {
+    return res.status(403).json({ error: '共享会话仅允许使用指定项目和受限权限。' });
+  }
   if (typeof provider !== 'string' || !Object.hasOwn(providers, provider)) {
     return res.status(400).json({ error: '未知的 CLI' });
   }
@@ -491,7 +531,7 @@ app.post('/api/chat', async (req, res) => {
   applyRemotePolicy(chat, msg);
 
   // cwd 只在新会话（无进程）时可由请求指定；已有进程/清理中的会话沿用 chat.cwd
-  const targetCwd = (msg.cwd && !chat.proc) ? msg.cwd : chat.cwd;
+  const targetCwd = SHARE?.root || ((msg.cwd && !chat.proc) ? msg.cwd : chat.cwd);
   if (provider !== 'claude' && msg.cwd && chat.proc && path.relative(chat.cwd, msg.cwd)) {
     return res.status(409).json({ error: '工作目录与运行中的会话不一致。' });
   }
@@ -561,7 +601,7 @@ app.post('/api/close', async (req, res) => {
 });
 
 /* --- 选择文件夹 --- */
-app.post('/api/folders', createFolderBrowser(REMOTE_CAP, argv['browse-root']));
+app.post('/api/folders', createFolderBrowser(REMOTE_CAP && !SHARE, argv['browse-root']));
 
 app.post('/api/pick-folder', async (req, res) => {
   if (REMOTE_CAP) {

@@ -56,7 +56,7 @@ export function LoginDialog() {
         <DialogHeader>
           <DialogTitle>输入密码</DialogTitle>
           <DialogDescription className="text-muted-foreground">
-            这台服务器开启了远程访问保护。密码在启动日志里（token 或 --password 指定的值）。
+            请输入访问密码。使用共享链接时，请向分享者获取密码。
           </DialogDescription>
         </DialogHeader>
         <Input

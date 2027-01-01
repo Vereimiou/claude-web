@@ -55,7 +55,7 @@ interface Store {
   histSig: string;
   hint: { text: string; isErr: boolean };
   sidebarOpen: boolean;
-  newChatOpen: boolean;
+  newChatOpen: boolean | 'projects';
   settingsOpen: boolean;
   runningInfo: { startedAt: number; thinkingTokens: number } | null;
   theme: 'light' | 'dark';

@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict');
 
 // 在目录选择测试的 375px 页面继续。真实点击选择 CLI，刷新后从服务端转录接回。
-module.exports = async function providerChecks({ send, evaluate, click, typeIn, waitFor }) {
+module.exports = async function providerChecks({ send, evaluate, click, typeIn, waitFor, project }) {
   const state = 'window.__cw.useStore.getState()';
   const find = selector => 'document.querySelector(' + JSON.stringify(selector) + ')';
   const button = label => '[...document.querySelectorAll("[role=dialog] button")].find(b => b.textContent.trim() === "' + label + '")';
@@ -11,6 +11,14 @@ module.exports = async function providerChecks({ send, evaluate, click, typeIn, 
   const model = find('#model-select');
   const effort = find('#effort');
   const settings = find('header button[title^="设置（"]');
+  const changeEffort = async level => {
+    const trigger = find('.composer [data-effort-trigger]');
+    const option = find('[role=menuitemradio][data-effort="' + level + '"]');
+    await click(trigger);
+    await waitFor('!!' + option + ' && !' + option + '.closest("[role=menu]").getAnimations().length', '输入栏打开思考强度');
+    await click(option);
+    await waitFor('!' + option + ' && ' + state + '.settings.effort === ' + JSON.stringify(level), '输入栏选择强度 ' + level);
+  };
   const quota = async (provider, details, summary = '') => {
     const trigger = find('header [data-quota="' + provider + '"]');
     await waitFor(trigger + '?.textContent.includes("额度' + summary + '")', provider + ' 顶栏额度');
@@ -92,8 +100,23 @@ module.exports = async function providerChecks({ send, evaluate, click, typeIn, 
   await quota('claude', ['77%', '25%', 'Opus', 'Sonnet', '重置']);
   await evaluate('window.__cw.useStore.setState({modelId:' + JSON.stringify(previousModel) + '})');
   await create('codex');
+  for (const width of [320, 375, 430, 375]) {
+    await send('Emulation.setDeviceMetricsOverride', { width, height: 812, deviceScaleFactor: 1, mobile: true });
+    await waitFor('document.documentElement.clientWidth === ' + width, '手机输入栏 ' + width);
+    assert.ok(await evaluate(`(() => {
+      const bar = document.querySelector('.composer-actions');
+      const buttons = [...bar.querySelectorAll('button[data-effort-trigger],button[data-permission],button[title=发送]')];
+      return bar.scrollWidth <= bar.clientWidth + 1 && buttons.length === 3
+        && buttons.every(b => b.offsetHeight >= 40 && b.getBoundingClientRect().right <= innerWidth);
+    })()`), '输入栏宽度 ' + width);
+  }
+  await typeIn('main textarea', '选择档位时保留草稿');
+  await changeEffort('low');
+  assert.equal(await evaluate('document.querySelector("main textarea").value'), '选择档位时保留草稿');
+  await changeEffort('');
+  await typeIn('main textarea', '');
   await quota('codex', ['5 小时', '87%', '7 天', '65%', '19.5', '重置'], '65%');
-  await openSettings(find('header button[title="选择模型和思考强度"]'));
+  await openSettings(find('header button[title="选择模型"]'));
   assert.deepEqual(await evaluate('[' + model + '.value, ' + effort + '.value]'), ['', '']);
   await choose(effort, 'high');
   await saveSettings('', 'high');
@@ -135,8 +158,9 @@ module.exports = async function providerChecks({ send, evaluate, click, typeIn, 
   assert.equal(await evaluate(state + '.activeEffort'), 'high');
   await openSettings();
   assert.deepEqual(await evaluate('[' + model + '.value, ' + effort + '.value]'), ['mock-pro', 'high']);
-  await choose(effort, 'low');
-  await saveSettings('mock-pro', 'low');
+  await click(button('取消'));
+  await waitFor('!' + dialog, '从设置返回聊天');
+  await changeEffort('low');
   assert.equal(await evaluate(state + '.activeEffort'), 'high', '正在使用的强度保留到下一轮');
   await submit('再次对话');
   assert.equal(await evaluate(state + '.sessionId'), agyId);
@@ -203,4 +227,24 @@ module.exports = async function providerChecks({ send, evaluate, click, typeIn, 
   assert.ok(await evaluate(`(s => s.drafts[s.chatId] === '保留这条图文' && s.draftImages[s.chatId]?.length === 1
     && !s.messages.some(m => m.role === 'user'))(${state})`));
   console.log('✅ 不支持图片时保留原图文草稿，移除未投递的用户气泡');
+  await send('Emulation.setDeviceMetricsOverride', { width: 375, height: 760, deviceScaleFactor: 1, mobile: true });
+  await click(find('header button[title="切换项目"]'));
+  const desktop = '[...document.querySelectorAll("[data-project-id]")].find(b => b.textContent.includes("桌面示例项目"))';
+  await waitFor('!!' + desktop + ' && !' + dialog + '.getAnimations().length', '手机选择桌面项目');
+  await typeIn('input[aria-label="搜索项目"]', '桌面示例');
+  assert.ok(await evaluate(dialog + '.scrollWidth <= ' + dialog + '.clientWidth + 1'));
+  await click(desktop);
+  await waitFor('!!' + terminal, '所选项目的历史');
+  await click(terminal);
+  await waitFor('!' + dialog + ' && ' + state + '.sessionId === "antigravity:terminal"', '从项目打开历史');
+  assert.equal(await evaluate(state + '.cwd'), project);
+  await submit('项目中继续');
+  await click(find('header button[title="切换项目"]'));
+  await waitFor('!!' + desktop + ' && !' + dialog + '.getAnimations().length', '再次切换项目');
+  await click(desktop);
+  await waitFor('!!' + button('新建对话'), '在项目中新建');
+  await click(button('新建对话'));
+  await waitFor('!' + dialog + ' && !' + state + '.sessionId', '独立新对话');
+  assert.equal(await evaluate(state + '.cwd'), project);
+  console.log('✅ 手机端从顶栏搜索桌面项目、继续历史会话并在该项目新建对话');
 };

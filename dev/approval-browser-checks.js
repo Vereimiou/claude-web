@@ -8,7 +8,7 @@ const path = require('node:path');
 module.exports = async function approvalChecks({ url, project, send, evaluate, click, typeIn, waitFor, decisions }) {
   const state = 'window.__cw.useStore.getState()';
   const find = selector => `document.querySelector(${JSON.stringify(selector)})`;
-  const mode = find('header [role=combobox]');
+  const mode = find('.composer [data-permission]');
   const card = find('[data-approval-id]');
   const allow = find('[data-approval-decision="allow"]');
   const deny = find('[data-approval-decision="deny"]');
@@ -89,7 +89,7 @@ module.exports = async function approvalChecks({ url, project, send, evaluate, c
   await waitFor(`${idle} && document.querySelector('main').innerText.includes('审批结果：已拒绝 Edit')`, '手机拒绝后恢复空闲');
   assert.equal(decisions.length, 2);
   assert.deepEqual(decisions[1], { chatId, approvalId: editId, decision: 'deny' });
-  console.log('✅ 从顶栏选择人工审批，375px 触屏可查看编辑并拒绝本次操作');
+  console.log('✅ 从输入框下方选择人工审批，375px 触屏可查看编辑并拒绝本次操作');
 
   await send('Emulation.setTouchEmulationEnabled', { enabled: false });
   await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
