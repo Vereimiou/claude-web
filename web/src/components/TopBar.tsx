@@ -5,6 +5,7 @@ import { setState, useStore } from '@/lib/store';
 import { effortLabel, providerLabel } from '@/lib/providers';
 import { ProviderIcon } from '@/components/ProviderIcon';
 import { ProjectFiles } from '@/components/ProjectFiles';
+import { openSession } from '@/lib/sessions';
 import { QuotaButton } from '@/components/QuotaButton';
 import { closeChatSSE, closeProcess } from '@/lib/stream';
 import { toggleTheme } from '@/lib/theme';
@@ -34,6 +35,8 @@ function formatCompactTokens(n: number): string {
 export function TopBar() {
   const cwd = useStore((s) => s.cwd);
   const sessionId = useStore((s) => s.sessionId);
+  const desktopSync = useStore(s => s.sessions.find(entry => entry.id === s.sessionId)?.desktopSync);
+  const desktopHead = useStore(s => desktopSync === 'branch' ? s.sessions.find(entry => entry.desktopSync === 'live') : undefined);
   const modelId = useStore((s) => s.modelId);
   const specifiedModel = useStore((s) => s.settings.model);
   const activeEffort = useStore(s => s.activeEffort);
@@ -111,8 +114,12 @@ export function TopBar() {
           {boot?.projects && <FolderOpen className="size-3.5 shrink-0" />}
           <span className="lg:hidden truncate" title={cwd}>{folder}</span>
           <span className="hidden lg:inline truncate">{boot?.sharedProject || cwd || '未选择工作目录'}</span>
+          {desktopSync === 'live' && <span className="shrink-0 text-primary" title="仅同步这条会话，桌面每轮结束后更新">· 桌面同步</span>}
         </button>
-        <div className="flex h-6 items-center gap-1 text-xs text-muted-foreground">
+        {desktopHead ? <button type="button" className="block h-6 max-w-full truncate text-xs text-primary hover:underline"
+          title="网页续聊已独立保留，点击查看桌面最新内容" onClick={() => void openSession(desktopHead)}>
+          查看桌面新版 →
+        </button> : <div className="flex h-6 items-center gap-1 text-xs text-muted-foreground">
           <ProviderIcon provider={provider} className="size-3.5 shrink-0" />
           <span className="hidden lg:block truncate" title={metaBits}>{metaBits}</span>
           {showQuota && status !== 'idle' ? (
@@ -123,7 +130,7 @@ export function TopBar() {
             <span className={cn(mobileDetails && 'max-sm:sr-only')}>{providerLabel[provider]}{mobileDetails && ' · '}</span>
             {mobileDetails}
           </span>}
-        </div>
+        </div>}
       </div>
 
       <div className="flex items-center gap-1 lg:gap-2 shrink-0">

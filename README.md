@@ -145,12 +145,16 @@ node server/index.js --share-project "/path/to/project" --port 7789 --open false
 
 加上 `--project-files` 可开启项目文件浏览。如果希望成员自行选择自动执行沙箱命令，可再加上 `--allow-project-full`。新对话仍默认「人工审批」。选中「完全权限」后，网页会为 CLI 明确标记在沙箱中执行的命令逐次自动批准，保留 `--sandbox`。共享实例始终禁止主机级免审批模式。
 
-个人桌面会话不会自动公开。要分享指定会话，由主机所有者在终端运行以下命令，先查看可用的 ID，再用第二条命令复制一条会话。ID 包含版本信息，桌面端更新后需重新选择。
+个人桌面会话不会自动公开。要分享指定会话，由主机所有者在终端运行以下命令，先查看可用的 ID，再用第二条命令复制一条会话。ID 包含版本信息，默认只复制一次。
 
 ```sh
 node server/share-desktop.js --share-project "/path/to/project"
 node server/share-desktop.js --share-project "/path/to/project" --desktop-id "<id>"
 ```
+
+要持续同步这条会话，启动共享服务时加上 `--follow-desktop "<id>"`，沿用上面首次复制时的完整 ID。服务每 10 秒检查一次，桌面端结束一轮且两端空闲后，所有登录者都能看到新增的对话文字。网页续聊不会写回桌面。如果两边都更新了，网页保留原分支，点「查看桌面新版」即可切换。移除启动参数并重启即可停止同步，已分享的记录会保留。
+
+Antigravity 会话文件保存在项目外。需预览时，可在跟踪参数后添加 `--project-files --desktop-artifacts "report.md,first.png,second.png"`。只允许该会话对应的 `brain/<会话 UUID>/` 目录下逐个指定的 Markdown 和图片文件，登录者可以预览并下载这些文件。轮播图引用的每张图片也需单独列出。文件按名称授权，内容更新后会随之变化。
 
 ### 模型、权限与历史
 

@@ -6,6 +6,7 @@ import remarkMath from 'remark-math';
 import { normalizeMath } from '@/lib/math';
 import { isProjectLink, isWebImage, messageUrl, openImage, openProjectLink } from '@/lib/preview';
 import { CodeBlock } from './CodeBlock';
+import { ArtifactCarousel } from './ArtifactCarousel';
 
 const Formula = lazy(() => import('./Formula'));
 
@@ -17,7 +18,7 @@ function FileLink({ url, children, image }: { url: string; children: ReactNode; 
   </button>;
 }
 
-export function Markdown({ text }: { text: string }) {
+export function Markdown({ text, artifact = false }: { text: string; artifact?: boolean }) {
   const source = normalizeMath(text);
   return (
     <div className="md">
@@ -30,6 +31,7 @@ export function Markdown({ text }: { text: string }) {
           code: ({ className, children, node }) => {
             const m = /language-([\w+#.-]+)/.exec(className || '');
             const text = String(children);
+            if (artifact && m?.[1] === 'carousel') return <ArtifactCarousel text={text} />;
             if (m?.[1] === 'math') {
               const pos = node?.position;
               const raw = pos ? source.slice(pos.start.offset, pos.end.offset) : '';
@@ -59,6 +61,7 @@ export function Markdown({ text }: { text: string }) {
           img: ({ src, alt }) => {
             if (typeof src !== 'string' || !src) return <span>{alt}</span>;
             if (isProjectLink(src)) return <FileLink url={src} image>{alt || '查看图片'}</FileLink>;
+            if (artifact) return <span>{alt || '外部图片'}</span>;
             return <img src={src} alt={alt || '图片'} loading="lazy" referrerPolicy="no-referrer"
               className="my-2 max-h-64 max-w-full cursor-zoom-in rounded-lg object-contain"
               role="button" tabIndex={0} onKeyDown={e => { if (e.key === 'Enter') openImage(src, alt); }}

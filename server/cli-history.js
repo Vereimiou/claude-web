@@ -81,9 +81,11 @@ async function readNativeSessions({ provider, cwd, cursor, sessionId, copy }, si
     const entry = page.sessions.find(s => s.id === sessionId);
     if (!entry) throw new Error('当前目录的会话列表已变化，请重新选择');
     const id = copy?.webId ?? provider + ':' + sessionId;
-    const existing = resolveTranscript(id);
-    if (!existing.error && matchesCwd(existing.cwd, cwd)) return { id, recordKey: existing.recordKey };
-    if (existing.status !== 404) throw new Error('网页中存在冲突记录，请检查会话目录');
+    if (!copy?.replayOnly) {
+      const existing = resolveTranscript(id);
+      if (!existing.error && matchesCwd(existing.cwd, cwd)) return { id, recordKey: existing.recordKey };
+      if (existing.status !== 404) throw new Error('网页中存在冲突记录，请检查会话目录');
+    }
     if (acp) {
       const loaded = await rpc.call('session/load', { sessionId, cwd, mcpServers: [] });
       if ((loaded?.sessionId != null && loaded.sessionId !== sessionId)
@@ -95,6 +97,7 @@ async function readNativeSessions({ provider, cwd, cursor, sessionId, copy }, si
     }
     if (!history.rows.length) throw new Error('此会话没有可导入的消息');
     signal.throwIfAborted();
+    if (copy?.replayOnly) return { rows: history.rows, title: entry.title };
     const recordKey = appendWebRecords(id, null, [{ type: 'ai-title', aiTitle: entry.title, cwd }, ...history.rows]);
     broadcastSessionsChanged();
     return { id, recordKey };

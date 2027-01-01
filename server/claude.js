@@ -193,7 +193,7 @@ function buildArgs(chat) {
   });
   if (chat.provider === 'codex') return ['app-server'];
   if (chat.provider === 'antigravity') {
-    const args = ['acp', ...copyArgs(chat.sessionId)];
+    const args = ['acp', ...copyArgs(chat.sessionId, chat.desktopRevision)];
     if (effective.permissionMode === 'bypassPermissions') args.push('--dangerously-skip-permissions');
     return args;
   }
@@ -657,7 +657,10 @@ function submitMessage(chat, req) {
   if (sessionId && !chat.sessionId && !bindSession(chat, sessionId)) {
     return { ok: false, reason: '此会话已在其他进程运行，请从列表重新打开。' };
   }
-  if (record) chat.recordKey = record.recordKey;
+  if (record) {
+    chat.recordKey = record.recordKey;
+    chat.desktopRevision = record.desktopRevision;
+  }
   applyConfig(chat, req);
   if (req.cwd && !chat.proc) chat.cwd = req.cwd;
 

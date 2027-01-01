@@ -12,6 +12,7 @@ import { DialogHeader, DialogTitle, DialogDescription, DialogFooter } from './ui
 interface Entry {
   id: string; title: string; mtime: number | null; recordKey?: string;
   source?: 'desktop' | 'copy'; busy?: boolean;
+  desktopSync?: 'live' | 'branch';
 }
 interface Page {
   sessions: Entry[];
@@ -100,6 +101,8 @@ export function CliHistory({ provider, cwd, project, back }: {
               <span className="line-clamp-2 wrap-anywhere">{s.title}</span>
               {project && <span className="block text-xs text-muted-foreground mt-1">
                 {s.source === 'desktop' ? (s.busy ? '桌面运行中，结束后刷新' : '桌面 · 创建副本')
+                  : s.desktopSync === 'live' ? '桌面同步 · 继续'
+                  : s.desktopSync === 'branch' ? '网页分支 · 继续'
                   : s.source === 'copy' ? '桌面副本 · 继续' : providerLabel[provider] + ' · 继续'}
               </span>}
             </span>

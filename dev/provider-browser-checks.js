@@ -332,4 +332,37 @@ module.exports = async function providerChecks({ send, evaluate, click, typeIn, 
   await evaluate('window.__cw.useStore.setState({chatId:"n:next-project"});true');
   await waitFor('!' + pane, '会话切换后自动关闭旧预览');
   console.log('✅ 点击会话文件链接按行预览，宽屏并排、手机抽屉、图片缩放和项目边界正常');
+
+  // 模拟仅共享一条桌面会话的文件接口。Markdown 使用文件 URI，轮播内使用 Windows 盘符。
+  const artifactId = '00000000-0000-4000-8000-000000000001';
+  const dir = 'C:/Users/demo/.gemini/antigravity/brain/' + artifactId + '/';
+  const page = '# 报告\n\n````carousel\n![图一](' + dir + 'a.png)\n<!-- slide -->\n![图二](' + dir + 'b.png)\n````';
+  const sample = '[预览](file:///' + dir + 'demo.md) [未分享](file:///' + dir + 'private.md)';
+  await evaluate(`(() => {
+    const store = window.__cw.useStore;
+    const scope = { id: '${artifactId}', files: ['demo.md', 'a.png', 'b.png'] };
+    store.setState({sessionId: 'antigravity:desktop-${artifactId}-123', boot: {...store.getState().boot,
+      sharedProject: 'demo', home: 'C:/Users/demo', defaultCwd: 'C:/Users/demo/project', desktopArtifacts: scope},
+      messages: [{key:989,role:'assistant',blocks:[{type:'text',text:${JSON.stringify(sample)}}]}]});
+    const original = window.fetch;
+    window.fetch = async (url, opts) => {
+      if (url !== '/api/project-files') return original(url, opts);
+      const { file, artifact, parts } = JSON.parse(opts.body);
+      if (artifact !== scope.id || parts.length || !scope.files.includes(file)) return new Response(null, {status:403});
+      if (file === 'demo.md') return new Response(${JSON.stringify(page)});
+      const canvas = document.createElement('canvas');
+      canvas.width = file === 'a.png' ? 80 : 120;
+      return new Response(await new Promise(resolve => canvas.toBlob(resolve)));
+    };
+  })()`);
+  const slide = find('[data-preview-panel] figure img');
+  await waitFor('!!' + link('预览'), '显示会话文件按钮');
+  await click(link('预览'));
+  await waitFor(slide + '?.naturalWidth === 80', '会话 Markdown 中的第一张图片');
+  assert.equal(await evaluate('!!' + find('[aria-label="返回上级目录"]')), false);
+  await click(find('[data-preview-panel] [aria-label="下一张"]'));
+  await waitFor(slide + '?.naturalWidth === 120 && ' + slide + '.alt === "图二"', '轮播切换图片与说明');
+  await click(link('未分享'));
+  await waitFor(pane + '?.innerText.includes("项目以外")', '拒绝该会话中未指定的文件');
+  console.log('✅ 指定的桌面会话文件可以预览 Markdown 轮播图，目录和未分享文件保持私有');
 };

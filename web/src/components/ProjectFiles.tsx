@@ -1,8 +1,8 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { ArrowLeft, ChevronRight, CornerDownLeft, Download, ExternalLink, File, Files, Folder, Minus, Plus, RefreshCw, X } from 'lucide-react';
-import { apiResponse } from '@/lib/api';
 import { setState, useStore } from '@/lib/store';
-import type { PreviewTarget, ProjectLocation } from '@/lib/preview';
+import { rasterMime, readProjectFile, type PreviewTarget, type ProjectLocation } from '@/lib/preview';
+import { Markdown } from './Markdown';
 import { setHint } from '@/lib/sessions';
 import { Button } from './ui/button';
 import { Dialog } from 'radix-ui';
@@ -19,11 +19,7 @@ const textLimit = 512 * 1024;
 async function preview(blob: Blob, file: string): Promise<Preview> {
   const head = await blob.slice(0, textLimit).arrayBuffer();
   const magic = String.fromCharCode(...new Uint8Array(head).subarray(0, 12));
-  const mime = magic.startsWith('%PDF-') ? 'application/pdf'
-    : magic.startsWith('\x89PNG\r\n\x1a\n') ? 'image/png'
-    : magic.startsWith('\xff\xd8\xff') ? 'image/jpeg'
-    : /^GIF8[79]a/.test(magic) ? 'image/gif'
-    : /^RIFF....WEBP/s.test(magic) ? 'image/webp' : 'application/octet-stream';
+  const mime = magic.startsWith('%PDF-') ? 'application/pdf' : rasterMime(magic) || 'application/octet-stream';
   let text: string | undefined;
   const truncated = blob.size > textLimit;
   if (mime === 'application/octet-stream' && !new Uint8Array(head).includes(0)) {
@@ -46,7 +42,7 @@ async function preview(blob: Blob, file: string): Promise<Preview> {
 function Contents({ cwd, location, navigate, cite }: {
   cwd: string; location: ProjectLocation; navigate: (where: ProjectLocation) => void; cite: (path: string) => void;
 }) {
-  const { parts, offset, file } = location;
+  const { parts, offset, file, artifact } = location;
   const [listing, setListing] = useState<Listing>();
   const [data, setData] = useState<Preview>();
   const [error, setError] = useState('');
@@ -54,10 +50,7 @@ function Contents({ cwd, location, navigate, cite }: {
     const controller = new AbortController();
     let url: string | undefined;
     async function load() {
-      const response = await apiResponse('/api/project-files', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ cwd, parts, offset, file }), signal: controller.signal,
-      });
+      const response = await readProjectFile(cwd, location, controller.signal);
       if (!file) {
         const page = await response.json() as Listing;
         if (!controller.signal.aborted) setListing(page);
@@ -73,7 +66,7 @@ function Contents({ cwd, location, navigate, cite }: {
       controller.abort();
       if (url) URL.revokeObjectURL(url);
     };
-  }, [cwd, parts, offset, file]);
+  }, [cwd, location, file]);
 
   if (error) return <p role="alert" className="p-5 text-center text-sm text-destructive">{error}</p>;
   if (listing) return <>
@@ -103,7 +96,9 @@ function Contents({ cwd, location, navigate, cite }: {
         <PdfPreview file={data.pdf} />
       </Suspense>
     </ErrorBoundary> : image ? <ImagePreview src={image} label={file} /> : <div className="min-h-0 flex-1 overflow-auto overscroll-contain bg-muted/30">
-      {data.text !== undefined ? <pre className="whitespace-pre-wrap break-all p-4 text-[13px] leading-6 select-text">
+      {artifact && /\.md$/i.test(file) && data.text && !data.truncated
+        ? <article className="p-4 text-sm select-text"><Markdown text={data.text} artifact /></article>
+        : data.text !== undefined ? <pre className="whitespace-pre-wrap break-all p-4 text-[13px] leading-6 select-text">
           <FileText text={data.text || '空文件'} line={location.line} />{data.truncated && '\n\n仅预览前 512 KB，下载可查看全文。'}
         </pre> : <p className="p-6 text-center text-sm text-muted-foreground">此格式暂不支持预览，可下载后查看。</p>}
     </div>}
@@ -113,7 +108,7 @@ function Contents({ cwd, location, navigate, cite }: {
         <a target="_blank" rel="noreferrer" href={data.url}><ExternalLink />打开 PDF</a>
       </Button>}
       <Button variant="outline" size="lg" asChild><a href={data.url} download={file}><Download />下载</a></Button>
-      <Button size="lg" onClick={() => cite([...parts, file].join('/'))}><CornerDownLeft />引用到对话</Button>
+      {!artifact && <Button size="lg" onClick={() => cite([...parts, file].join('/'))}><CornerDownLeft />引用到对话</Button>}
     </div>
   </>;
 }
@@ -163,7 +158,7 @@ function PanelContents({ target, cwd, chatId }: { target: PreviewTarget; cwd: st
   const [revision, refresh] = useState(0);
   const location = 'parts' in target ? target : null;
   const { parts, file, offset } = location ?? root;
-  const path = [cwd.split(/[\\/]/).filter(Boolean).at(-1), ...parts].join(' / ');
+  const path = location?.artifact ? 'Antigravity · 会话文件' : [cwd.split(/[\\/]/).filter(Boolean).at(-1), ...parts].join(' / ');
   const title = 'src' in target ? target.label : 'error' in target ? '文件预览' : file || '项目文件';
   const cite = (relative: string) => {
     useStore.setState(s => {
@@ -176,7 +171,7 @@ function PanelContents({ target, cwd, chatId }: { target: PreviewTarget; cwd: st
   };
   return <>
     <div className="flex h-14 shrink-0 items-center gap-1 border-b border-border bg-card/60 px-2">
-      {(file || parts.length > 0) && <Button variant="ghost" size="icon-lg" aria-label="返回上级目录"
+      {!location?.artifact && (file || parts.length > 0) && <Button variant="ghost" size="icon-lg" aria-label="返回上级目录"
         onClick={() => navigate(file ? { parts, offset } : { parts: parts.slice(0, -1), offset: 0 })}><ArrowLeft /></Button>}
       <div className="min-w-0 flex-1 px-1">
         <h2 title={title} className="truncate text-sm font-medium">{title}</h2>

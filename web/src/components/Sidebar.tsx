@@ -412,7 +412,7 @@ function SidebarContent({
                     <div className="flex gap-1.5 items-center text-xs text-muted-foreground mt-0.5">
                       <span className="flex min-w-0 items-center gap-1">
                         <ProviderIcon provider={s.provider ?? 'claude'} className="size-3.5 shrink-0" />
-                        <span className="truncate">{providerLabel[s.provider ?? 'claude']}</span>
+                        <span className="truncate">{s.desktopSync === 'live' ? '桌面同步' : s.desktopSync === 'branch' ? '网页分支' : providerLabel[s.provider ?? 'claude']}</span>
                       </span>
                       {pinned && <span className="truncate" title={s.cwd}>{shortPath(s.cwd) || '未指定项目'} ·</span>}
                       <span className="shrink-0">{timeAgo(s.mtime)} · {s.msgs} 条</span>

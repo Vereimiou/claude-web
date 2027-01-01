@@ -1,7 +1,8 @@
 import { defaultUrlTransform } from 'react-markdown';
 import { getState, setState } from './store';
+import { apiResponse } from './api';
 
-export type ProjectLocation = { parts: string[]; offset: number; file?: string; line?: number };
+export type ProjectLocation = { parts: string[]; offset: number; file?: string; line?: number; artifact?: string };
 export type PreviewTarget = ProjectLocation | { src: string; label: string } | { error: string };
 
 const drive = /^\/?[a-z]:[\\/]/i;
@@ -23,7 +24,10 @@ export function isWebImage(url: string) {
   return /^https?:\/\/[^/]+\/[^?#]*\.(?:png|jpeg|jpg|gif|webp|avif|svg)(?:[?#]|$)/i.test(url);
 }
 
-function projectLocation(url: string, cwd: string): ProjectLocation | { error: string } {
+export function resolveProjectLink(url: string): ProjectLocation | { error: string } {
+  const { boot, cwd: current, sessionId } = getState();
+  const cwd = boot?.sharedProject ? boot.defaultCwd : current;
+  if (!boot?.projectFiles || !cwd) return { error: '当前项目未开启文件浏览。' };
   // 先按路径分量核对项目根，不将工作目录外的绝对路径、主机名或 .. 传给文件接口。
   const windows = drive.test(cwd);
   const root = cwd.replaceAll('\\', '/').replace(/\/+$/, '');
@@ -37,6 +41,13 @@ function projectLocation(url: string, cwd: string): ProjectLocation | { error: s
   catch { return { error: '文件链接中的路径编码无效。' }; }
   if (windows && drive.test(path)) path = path.replace(/^\//, '');
   if (file || drive.test(path) || path.startsWith('/')) {
+    const scope = boot.desktopArtifacts;
+    if (scope && sessionId?.startsWith('antigravity:desktop-' + scope.id + '-')) {
+      const base = boot.home.replaceAll('\\', '/') + '/.gemini/antigravity/brain/' + scope.id + '/';
+      const fold = (s: string) => windows ? s.toLowerCase() : s;
+      const name = scope.files.find(f => fold(base + f) === fold(path));
+      if (name) return { artifact: scope.id, parts: [], file: name, offset: 0 };
+    }
     const prefix = path.slice(0, root.length + 1);
     if (windows ? prefix.toLowerCase() !== root.toLowerCase() + '/' : prefix !== root + '/') return { error: outside };
     path = path.slice(root.length + 1);
@@ -48,10 +59,21 @@ function projectLocation(url: string, cwd: string): ProjectLocation | { error: s
 }
 
 export function openProjectLink(url: string) {
-  const { boot, cwd } = getState();
-  const root = boot?.sharedProject ? boot.defaultCwd : cwd;
-  setState({ previewPanel: boot?.projectFiles && root ? projectLocation(url, root)
-    : { error: '当前项目未开启文件浏览。' } });
+  setState({ previewPanel: resolveProjectLink(url) });
+}
+
+export function readProjectFile(cwd: string, { parts, offset, file, artifact }: ProjectLocation, signal: AbortSignal) {
+  return apiResponse('/api/project-files', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ cwd, parts, offset, file, artifact }), signal,
+  });
+}
+
+export function rasterMime(magic: string) {
+  if (magic.startsWith('\x89PNG\r\n\x1a\n')) return 'image/png';
+  if (magic.startsWith('\xff\xd8\xff')) return 'image/jpeg';
+  if (/^GIF8[79]a/.test(magic)) return 'image/gif';
+  if (/^RIFF....WEBP/s.test(magic)) return 'image/webp';
 }
 
 export function openImage(src: string, label = '图片') {

@@ -40,7 +40,11 @@ export async function loadSessions() {
   try {
     const j = await api<{ sessions: SessionMeta[] }>('/api/sessions');
     if (seq !== listSeq) return;
+    const state = getState();
+    const live = j.sessions?.find(s => s.desktopSync === 'live' && s.id === state.sessionId);
     setState({ sessions: j.sessions || [], sessionsLoaded: true });
+    // 手机休眠期间可能丢失 WebSocket 推送，列表重连或轮询时补齐桌面更新。
+    if (live && state.sessions.find(s => s.id === live.id)?.size !== live.size) void reloadOpenSession();
   } catch (e) {
     if (seq !== listSeq) return;
     setState({ sessionsLoaded: true });

@@ -61,12 +61,15 @@ const { createDeliveryLedger } = require('./delivery');
 const { validDecision } = require('./approvals');
 const { createFolderBrowser, createRoots } = require('./folders');
 const { createProjects } = require('./projects');
-const { createFileBrowser } = require('./project-files');
+const { createFileBrowser, createArtifactScope } = require('./project-files');
 const roots = REMOTE_CAP ? createRoots(SHARE ? [SHARE.root] : argv['browse-root']) : null;
 const projects = createProjects(roots);
+const desktopSync = argv['follow-desktop'] ? require('./desktop-sync').createDesktopSync(
+  argv['follow-desktop'], projects.resolve, findChat) : null;
 const projectFiles = REMOTE_CAP
   ? argv['project-files'] === true && !!(SHARE || argv['browse-root']) && roots.length > 0
   : ['localhost', '::1', '127.0.0.1'].includes(HOST);
+const getArtifacts = createArtifactScope(argv['desktop-artifacts'], projectFiles && desktopSync);
 const deliveries = createDeliveryLedger();
 
 function exists(p) { try { fs.accessSync(p); return true; } catch { return false; } }
@@ -186,6 +189,7 @@ app.get('/api/bootstrap', async (req, res) => {
     providers: SHARE ? list.filter(p => p.id === 'antigravity') : list,
     projects: true,
     projectFiles,
+    desktopArtifacts: getArtifacts(),
     sharedProject: SHARE ? path.basename(SHARE.root) : undefined,
     modelOptions: true,
     quota: !SHARE,
@@ -228,6 +232,7 @@ app.get('/api/sessions', (req, res) => {
     }
     return s;
   });
+  desktopSync?.mark(sessions);
   res.json({ sessions, claudeHome: CLAUDE_HOME });
 });
 
@@ -315,6 +320,7 @@ app.post('/api/cli/sessions', async (req, res) => {
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(60000)]);
     const data = projectId ? await projects.history({ provider, projectId, cursor, sessionId, source }, signal)
       : await readNativeSessions({ provider, cwd: path.resolve(cwd), cursor, sessionId }, signal);
+    if (data.sessions) desktopSync?.mark(data.sessions);
     if (!res.destroyed) res.json(data);
   } catch (err) {
     if (!res.destroyed) res.status(409).json({ error: '无法读取终端会话：' + err.message });
@@ -609,7 +615,7 @@ app.post('/api/close', async (req, res) => {
 
 /* --- 选择文件夹 --- */
 app.post('/api/folders', createFolderBrowser(REMOTE_CAP && !SHARE, argv['browse-root']));
-app.post('/api/project-files', createFileBrowser(projectFiles, roots, projects.resolve));
+app.post('/api/project-files', createFileBrowser(projectFiles, roots, projects.resolve, getArtifacts));
 
 app.post('/api/pick-folder', async (req, res) => {
   if (REMOTE_CAP) {
@@ -713,6 +719,7 @@ let shutdownStarted = false;
 function shutdown() {
   if (shutdownStarted) return;
   shutdownStarted = true;
+  desktopSync?.stop();
   server.close();
   if (tunnel) tunnel.stop();
   // 等待子进程清理完成（SIGTERM→SIGKILL 上限 2.6s/chat），兜底 5s 全局上限
@@ -735,6 +742,7 @@ if (argv.doctor) {
 
     probeProviders(); // 提前预热，页面打开时 bootstrap 不用等
     watchTranscripts(); // 监听转录目录，终端里的 claude 有更新也推给页面
+    desktopSync?.start(log);
 
     if (argv.tunnel && argv.tunnel !== 'none') {
       // 公网访问：--tunnel（cloudflare 默认）/ --tunnel localtunnel

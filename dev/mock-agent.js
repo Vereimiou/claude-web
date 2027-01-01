@@ -20,7 +20,8 @@ if (args[0] === 'usage') {
   return;
 }
 const acp = args[0] === 'acp';
-const copy = args[args.indexOf('--app-data-dir') + 1]?.match(/^claude-web\/([a-f0-9-]{36})-\d+$/)?.[1];
+const copyArg = args[args.indexOf('--app-data-dir') + 1];
+const copy = copyArg?.match(/^claude-web\/(?:sync-)?([a-f0-9-]{36})-\d+$/)?.[1];
 if (!acp && args[0] !== 'app-server') throw new Error('unexpected subcommand');
 const provider = acp ? 'antigravity' : 'codex';
 const separateTurns = process.env.MOCK_HISTORY === 'turns';
@@ -166,6 +167,13 @@ createInterface({ input: process.stdin }).on('line', line => {
       update({ sessionUpdate: 'user_message_chunk', content: { type: 'text', text: '来自终端' } });
       update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: '终端' } });
       update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: '回复' } });
+      if (copy && copyArg.startsWith('claude-web/sync-')) {
+        const rounds = Number(copyArg.split('-').at(-1)) === Date.parse('2026-01-02T00:00:00Z') ? 1 : 2;
+        for (let i = 1; i <= rounds; i++) {
+          update({ sessionUpdate: 'user_message_chunk', content: { type: 'text', text: '问题' + i } });
+          update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: '回答' + i } });
+        }
+      }
       return respond(id, { sessionId: sid });
     case 'account/rateLimits/read':
       return respond(id, { rateLimits: {

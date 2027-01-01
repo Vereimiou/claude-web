@@ -62,11 +62,16 @@ function boot() {
   const poll = setInterval(() => {
     if (document.visibilityState === 'visible') void loadSessions();
   }, 60000);
+  const onVisible = () => {
+    if (document.visibilityState === 'visible' && useStore.getState().boot?.sharedProject) void loadSessions();
+  };
+  document.addEventListener('visibilitychange', onVisible);
 
   const onUnload = () => closeChatSSE();
   window.addEventListener('beforeunload', onUnload);
   return () => {
     clearInterval(poll);
+    document.removeEventListener('visibilitychange', onVisible);
     window.removeEventListener('beforeunload', onUnload);
     closeChatSSE();
   };

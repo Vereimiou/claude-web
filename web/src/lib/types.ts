@@ -25,6 +25,7 @@ export interface BootInfo {
   remoteFolders?: boolean;
   projects?: boolean;
   projectFiles?: boolean;
+  desktopArtifacts?: { id: string; files: string[] };
   sharedProject?: string;
   maxMessageBytes?: number;
   deliveryEpoch?: string;
@@ -33,6 +34,7 @@ export interface BootInfo {
 
 export interface SessionMeta {
   provider?: Provider;
+  desktopSync?: 'live' | 'branch';
   id: string;
   recordKey?: string;
   conflict?: string;

@@ -14,7 +14,7 @@ const { antigravity } = require('../server/antigravity');
 const { createApprovals } = require('../server/approvals');
 const { createTurn } = require('../server/agent-turn');
 
-async function start(t, overrides = {}, share = false) {
+async function start(t, overrides = {}, share = false, setup) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cw-agents-'));
   const cwd = path.join(home, '测试 项目');
   fs.mkdirSync(cwd);
@@ -27,9 +27,10 @@ async function start(t, overrides = {}, share = false) {
     AGENT_LOG: log, MOCK_NATIVE_ID: 'same-id', CLAUDE_WEB_PASSWORD: 'mock-password', CLAUDE_WEB_TOKEN: token,
     MOCK_PROJECT_DIR: cwd, MOCK_LOG: log, ...overrides,
   };
+  const extra = setup ? await setup({ home, cwd, env }) : [];
   const server = spawn(process.execPath, [path.join(__dirname, '../server/index.js'),
     '--host', '127.0.0.1', '--port', '0', '--token', token, '--secure-remote', '--open', 'false',
-    ...(share ? ['--share-project', cwd] : []), ...(share === 'projectFull' ? ['--allow-project-full', '--project-files'] : [])],
+    ...(share ? ['--share-project', cwd] : []), ...(share === 'projectFull' ? ['--allow-project-full', '--project-files'] : []), ...extra],
   { env, cwd, stdio: ['ignore', 'pipe', 'inherit'] });
   t.after(async () => {
     if (server.exitCode === null) {
@@ -164,6 +165,102 @@ test('桌面会话只读备份，按版本复用副本，恢复时仍用独立 A
   assert.deepEqual(fs.readFileSync(source), original);
   index.exec("UPDATE conversation_summaries SET last_modified_time='2026-01-02 00:00:00+00:00'");
   await api('cli/sessions', request, 409);
+});
+
+test('仅跟踪主机选定的共享桌面对话，空闲后追加消息，网页续聊分叉时保留两个上下文', async t => {
+  let sqlite;
+  try { sqlite = require('node:sqlite'); } catch { /* older Node */ }
+  if (!sqlite?.backup) return t.skip('node:sqlite.backup unavailable');
+  const id = '00000000-0000-4000-8000-000000000001';
+  const other = id.slice(0, -1) + '2';
+  const original = id + '-' + Date.parse('2026-01-01T00:00:00Z');
+  let dbPath, source, bytes;
+  function update(day, status) {
+    const db = new sqlite.DatabaseSync(dbPath);
+    db.prepare('UPDATE conversation_summaries SET last_modified_time=?, status=? WHERE conversation_id=?')
+      .run('2026-01-0' + day + ' 00:00:00+00:00', 'CASCADE_RUN_STATUS_' + status, id);
+    db.close();
+  }
+  const { api, base, token, log, cwd, stream } = await start(t, {}, true, ({ home, cwd, env }) => {
+    const gemini = path.join(home, '.gemini');
+    const dir = path.join(gemini, 'antigravity');
+    const brain = path.join(dir, 'brain', id);
+    fs.mkdirSync(brain, { recursive: true });
+    fs.writeFileSync(path.join(brain, 'demo.md'), '# demo');
+    fs.writeFileSync(path.join(brain, 'private.md'), 'private');
+    fs.linkSync(path.join(brain, 'private.md'), path.join(brain, 'linked.md'));
+    const config = path.join(gemini, 'config', 'projects');
+    const folderUri = require('node:url').pathToFileURL(cwd).href;
+    fs.mkdirSync(config, { recursive: true });
+    fs.mkdirSync(path.join(dir, 'conversations'), { recursive: true });
+    fs.writeFileSync(path.join(config, 'demo.json'), JSON.stringify({ id: 'demo',
+      projectResources: { resources: [{ folderUri }] } }));
+    dbPath = path.join(dir, 'conversation_summaries.db');
+    const index = new sqlite.DatabaseSync(dbPath);
+    index.exec('CREATE TABLE conversation_summaries (conversation_id, title, last_modified_time, workspace_uris, status, project_id, app_data_dir, step_count)');
+    for (const uuid of [id, other]) {
+      const db = new sqlite.DatabaseSync(path.join(dir, 'conversations', uuid + '.db'));
+      db.exec('CREATE TABLE mock(id TEXT)');
+      db.close();
+      index.prepare('INSERT INTO conversation_summaries VALUES (?,?,?,?,?,?,?,?)').run(
+        uuid, '示例', '2026-01-01 00:00:00+00:00', JSON.stringify([folderUri]), 'CASCADE_RUN_STATUS_IDLE', 'demo', 'antigravity', 3);
+    }
+    index.close();
+    source = path.join(dir, 'conversations', id + '.db');
+    bytes = fs.readFileSync(source);
+    require('node:child_process').execFileSync(process.execPath, [path.join(__dirname, '../server/share-desktop.js'),
+      '--share-project', cwd, '--desktop-id', original], { env, cwd, timeout: 15000 });
+    update(2, 'RUNNING');
+    return ['--follow-desktop', original, '--project-files', '--desktop-artifacts', 'demo.md,linked.md'];
+  });
+  const list = async () => (await api('sessions')).sessions;
+  const read = async s => (await api('session?id=' + encodeURIComponent(s.id) + '&recordKey=' + s.recordKey)).items;
+  const [initial] = await list();
+  assert.equal(initial.desktopSync, 'live');
+  assert.deepEqual((await api('bootstrap')).desktopArtifacts, { id, files: ['demo.md', 'linked.md'] });
+  const file = { cwd, parts: [], artifact: id, file: 'demo.md' };
+  const response = await fetch(base + '/api/project-files', {
+    method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+    body: JSON.stringify(file),
+  });
+  assert.equal(response.status, 200);
+  assert.equal(await response.text(), '# demo');
+  for (const change of [{ file: undefined }, { file: 'private.md' }, { file: 'linked.md' },
+    { artifact: other }, { cwd: path.dirname(cwd) }, { parts: ['nested'] }]) {
+    await api('project-files', { ...file, ...change }, 403);
+  }
+  await api('project-files', { ...file, file: '../demo.md' }, 400);
+  assert.equal((await read(initial)).length, 2);
+  assert.equal(log().filter(r => r.method === 'session/load').length, 1);
+  update(2, 'IDLE');
+  const waitFor = async predicate => {
+    for (let i = 0; i < 175; i++) {
+      if (await predicate()) return;
+      await delay(100);
+    }
+    assert.fail('等待桌面同步超时');
+  };
+  await waitFor(async () => (await read(initial)).length === 4);
+  assert.deepEqual((await read(initial)).map(m => m.blocks[0].text), ['来自终端', '终端回复', '问题1', '回答1']);
+  const chatId = 's:' + initial.id;
+  const live = await stream(chatId);
+  await api('chat', { provider: 'antigravity', chatId, cwd, sessionId: initial.id, recordKey: initial.recordKey, text: '网页续聊' });
+  await live.wait(m => m.d?.type === 'result');
+  assert.ok(log().some(r => r.args?.includes('claude-web/sync-' + id + '-' + Date.parse('2026-01-02T00:00:00Z'))
+    && r.args.includes('--sandbox')));
+  update(3, 'IDLE');
+  await waitFor(async () => (await list()).length === 2);
+  const copies = await list();
+  const current = copies.find(s => s.desktopSync === 'live');
+  assert.equal(copies.find(s => s.desktopSync === 'branch').id, initial.id);
+  assert.equal((await read(current)).at(-1).blocks[0].text, '回答2');
+  assert.ok((await read(initial)).some(m => m.blocks[0].text === '网页续聊'));
+  assert.equal(log().filter(r => r.method === 'session/load').length, 3);
+  assert.ok(!log().some(r => r.params?.sessionId === other));
+  assert.deepEqual(fs.readFileSync(source), bytes);
+  await api('session/delete', { id: initial.id, recordKey: initial.recordKey });
+  await api('project-files', file, 403);
+  assert.equal((await api('bootstrap')).desktopArtifacts, undefined);
 });
 
 test('共享实例锁定目录、提供方及 ACP 沙箱，不列出个人对话', async t => {

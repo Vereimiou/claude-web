@@ -114,6 +114,10 @@ function consumeMetaLines(meta, text) {
 }
 
 function consumeMetaRecord(meta, o) {
+  if (o.type === 'desktop-sync') {
+    if (Number.isSafeInteger(o.revision) && o.revision > 0) meta.desktopRevision = o.revision;
+    if (Number.isSafeInteger(o.fork) && o.fork > 0) meta.desktopFork = o.fork;
+  }
   if (o.sessionId && !meta.sessionId) meta.sessionId = o.sessionId;
   if (o.cwd && !meta.cwd) meta.cwd = o.cwd;
   if (o.type === 'ai-title' && typeof o.aiTitle === 'string' && o.aiTitle) meta.title = o.aiTitle;
@@ -445,7 +449,8 @@ function resolveTranscript(id, expectedKey) {
     if (expectedKey != null && key !== expectedKey) return conflict;
     const meta = parseTranscriptMeta(file, st);
     if (meta.sessionId !== id) return conflict;
-    found = { id, provider, file, st, recordKey: key, cwd: meta.cwd };
+    found = { id, provider, file, st, recordKey: key, cwd: meta.cwd,
+      desktopRevision: meta.desktopRevision, desktopFork: meta.desktopFork };
   }
   return found || { status: 404, error: '找不到该会话记录' };
 }

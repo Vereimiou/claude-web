@@ -48,15 +48,16 @@ function regularFile(file) {
   try { return fs.lstatSync(file).isFile(); } catch { return false; }
 }
 
-function sessions(project, resolve) {
+function sessions(project, resolve, onlyId) {
   const index = path.join(desktop, 'conversation_summaries.db');
   if (!project.ids.size || !regularFile(index)) return [];
   const { DatabaseSync } = sqlite();
   let db;
   try {
     db = new DatabaseSync(index, { readOnly: true });
-    const rows = db.prepare("SELECT conversation_id, title, last_modified_time, workspace_uris, status, project_id "
-      + "FROM conversation_summaries WHERE app_data_dir='antigravity' AND step_count>0").all();
+    const query = "SELECT conversation_id, title, last_modified_time, workspace_uris, status, project_id "
+      + "FROM conversation_summaries WHERE app_data_dir='antigravity' AND step_count>0";
+    const rows = onlyId ? db.prepare(query + ' AND conversation_id=?').all(onlyId) : db.prepare(query).all();
     const result = [];
     for (const r of rows) {
       if (!project.ids.has(r.project_id) || !uuid.test(r.conversation_id)) continue;
@@ -79,12 +80,12 @@ function sessions(project, resolve) {
 }
 
 // 按源 ID 和桌面修改时间区分副本。仅使用服务端重新核验过的标识构造路径。
-function copyInfo(webId) {
+function copyInfo(webId, managed = false) {
   if (!webId?.startsWith(prefix)) return null;
   const key = webId.slice(prefix.length);
   const id = key.slice(0, 36);
   if (!uuid.test(id) || !/^-\d{1,16}$/.test(key.slice(36))) throw new Error('桌面副本编号无效');
-  const app = 'claude-web/' + key;
+  const app = 'claude-web/' + (managed ? 'sync-' : '') + key;
   const dir = path.join(dataRoot, app, 'conversations');
   return { id, dir, file: path.join(dir, id + '.db'), args: ['--app-data-dir', app] };
 }
@@ -100,22 +101,23 @@ function checkDirs(dir, create) {
   }
 }
 
-function copyArgs(webId) {
-  const info = copyInfo(webId);
+function copyArgs(webId, revision) {
+  let info = copyInfo(webId);
   if (!info) return [];
+  if (SHARE && revision) info = copyInfo(prefix + info.id + '-' + revision, true);
   checkDirs(info.dir, false);
   if (!regularFile(info.file)) throw new Error('找不到 Antigravity 桌面副本');
   return info.args;
 }
 
 const pending = new Set();
-async function prepareCopy(entry, signal, open) {
+async function prepareCopy(entry, signal, open, managed = false) {
   if (!entry || entry.busy) throw new Error('桌面对话已更新或仍在运行，请刷新列表。');
   const webId = prefix + entry.id;
   if (pending.has(webId)) throw new Error('正在导入该对话，请稍后重试。');
   pending.add(webId);
   try {
-    const { id, dir, file, args } = copyInfo(webId);
+    const { id, dir, file, args } = copyInfo(webId, managed);
     checkDirs(dir, true);
     if (!regularFile(file)) {
       const { DatabaseSync, backup } = sqlite();
@@ -136,4 +138,15 @@ async function prepareCopy(entry, signal, open) {
   } finally { pending.delete(webId); }
 }
 
-module.exports = { addProjects, sessions, prepareCopy, copyInfo, copyArgs, prefix };
+// 只回收同步器生成、已被完整新版替换的临时快照。初始导入和任何网页分支都保留。
+async function retireSnapshot(id, revision) {
+  if (!SHARE || !revision) return;
+  const { dir } = copyInfo(prefix + id + '-' + revision, true);
+  checkDirs(dir, false);
+  const app = path.dirname(dir);
+  const parent = path.join(dataRoot, 'claude-web');
+  if (path.relative(parent, await fs.promises.realpath(app)) !== 'sync-' + id + '-' + revision) return;
+  await fs.promises.rm(app, { recursive: true, maxRetries: 3 });
+}
+
+module.exports = { addProjects, sessions, prepareCopy, copyInfo, copyArgs, prefix, retireSnapshot };
