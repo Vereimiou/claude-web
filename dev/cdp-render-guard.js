@@ -222,13 +222,13 @@ server.on('upgrade', (req, socket, head) => {
   })); true`);
   await waitFor(() => evaluate("document.querySelectorAll('main img[src^=\"data:image/png\"]').length === 2 && !document.querySelector('button[title=\"发送\"]').disabled"), '待发缩略图与气泡图片渲染');
   await evaluate("document.querySelector('main img[alt=\"图片 1\"]').click(); true");
-  await waitFor(() => evaluate("!!document.querySelector('[aria-label=\"图片预览\"]')"), '点击图片打开大图弹层');
+  await waitFor(() => evaluate("!!document.querySelector('[data-preview-panel][aria-label=\"图片预览\"] img')"), '点击气泡图片打开预览栏');
   await evaluate("window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); true");
-  await waitFor(() => evaluate("!document.querySelector('[aria-label=\"图片预览\"]')"), 'Esc 关闭大图弹层');
+  await waitFor(() => evaluate("!document.querySelector('[data-preview-panel]')"), 'Esc 关闭图片预览栏');
   await evaluate("document.querySelector('button[title=\"移除图片\"]').click(); true");
   await waitFor(() => evaluate("document.querySelector('button[title=\"发送\"]').disabled"), '移除唯一图片且无文字时禁用发送');
   assert.equal(uncaught.length, 0);
-  console.log('✅ 输入框图片预览/移除、纯图可发送状态、气泡图片与大图弹层均正常');
+  console.log('✅ 输入框图片预览/移除、纯图可发送状态、气泡图片与右侧预览栏均正常');
 
   // 手动放行这一次 FileReader，确保回车发生在读取中，不依赖机器速度或图片大小。
   await evaluate(`window.__cw.useStore.setState({ drafts: { 'render-test': '带图发送' } }); true`);

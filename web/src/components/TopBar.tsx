@@ -33,7 +33,6 @@ function formatCompactTokens(n: number): string {
 
 export function TopBar() {
   const cwd = useStore((s) => s.cwd);
-  const chatId = useStore(s => s.chatId);
   const sessionId = useStore((s) => s.sessionId);
   const modelId = useStore((s) => s.modelId);
   const specifiedModel = useStore((s) => s.settings.model);
@@ -128,7 +127,7 @@ export function TopBar() {
       </div>
 
       <div className="flex items-center gap-1 lg:gap-2 shrink-0">
-        {boot?.projectFiles && !loggedOut && fileRoot && <ProjectFiles key={chatId + ':' + fileRoot} cwd={fileRoot} chatId={chatId} />}
+        {boot?.projectFiles && !loggedOut && fileRoot && <ProjectFiles />}
         {showQuota && <QuotaButton key={provider} provider={provider} />}
         <span className={cn(
           'text-xs px-2 py-1 rounded-full border',

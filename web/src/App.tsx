@@ -18,6 +18,7 @@ import { NewChatDialog } from '@/components/NewChatDialog';
 import { SettingsDialog } from '@/components/SettingsDialog';
 import { LoginDialog } from '@/components/LoginDialog';
 import { ImageLightbox } from '@/components/ImageLightbox';
+import { PreviewPanel } from '@/components/ProjectFiles';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 
 function boot() {
@@ -123,6 +124,7 @@ function AppContent() {
         <ApprovalPanel />
         <Composer scrollSlotRef={setScrollSlot} />
       </main>
+      <PreviewPanel />
       <NewChatDialog />
       <SettingsDialog />
       <LoginDialog />

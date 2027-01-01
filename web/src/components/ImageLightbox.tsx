@@ -1,4 +1,4 @@
-/* 图片大图预览弹层：点击消息或输入框中的缩略图放大查看，支持 Esc / 点击遮罩关闭。 */
+/* 仅用于输入框待发送图片。消息中的图片由右侧预览栏展示。 */
 import { useEffect } from 'react';
 import { X } from 'lucide-react';
 import { setState, useStore } from '@/lib/store';

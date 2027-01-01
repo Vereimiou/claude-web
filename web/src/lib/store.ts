@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import type { PreviewTarget } from './preview';
 import type { Approval, BootInfo, ImageAttachment, Msg, Provider, SendIssue, SessionMeta, Status } from './types';
 
 /* localStorage 封装：键统一 cw. 前缀，与老版本一致，用户数据不丢 */
@@ -66,7 +67,8 @@ interface Store {
   draftImages: Record<string, ImageAttachment[]>;
   pendingImages: Record<string, number>; // 按会话预留正在读取、缩放的附件名额
   draftRevs: Record<string, number>;
-  previewImage: string | null; // 点击图片放大预览的 DataURL
+  previewImage: string | null; // 待发送图片的弹层
+  previewPanel: PreviewTarget | null;
   loginRequired: boolean; // 服务端要求密码登录（远程访问模式），弹登录框并暂停重连
 }
 
@@ -112,6 +114,7 @@ export const useStore = create<Store>(() => {
     pendingImages: {},
     draftRevs: {},
     previewImage: null,
+    previewPanel: null,
     loginRequired: false,
   };
 });

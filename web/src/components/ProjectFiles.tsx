@@ -1,19 +1,19 @@
 import { useEffect, useState } from 'react';
-import { ArrowLeft, ChevronRight, CornerDownLeft, Download, ExternalLink, File, Files, Folder, RefreshCw } from 'lucide-react';
+import { ArrowLeft, ChevronRight, CornerDownLeft, Download, ExternalLink, File, Files, Folder, Minus, Plus, RefreshCw, X } from 'lucide-react';
 import { apiResponse } from '@/lib/api';
-import { useStore } from '@/lib/store';
+import { setState, useStore } from '@/lib/store';
+import type { PreviewTarget, ProjectLocation } from '@/lib/preview';
 import { setHint } from '@/lib/sessions';
 import { Button } from './ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from './ui/dialog';
+import { Dialog } from 'radix-ui';
 
 type Listing = { entries: { name: string; directory: boolean }[]; total: number; next: number | null };
-type Preview = { url: string; mime: string; size: number; text?: string; truncated?: boolean };
-type Location = { parts: string[]; offset: number; file?: string };
-const root: Location = { parts: [], offset: 0 };
+type Preview = { url: string; mime: string; size: number; text?: string; truncated?: boolean; svg?: string };
+const root: ProjectLocation = { parts: [], offset: 0 };
 const textLimit = 512 * 1024;
 
-// 只为可识别的图片和 PDF 创建对应类型的 URL。网页、脚本和 SVG 都以纯文本显示。
-async function preview(blob: Blob): Promise<Preview> {
+// 只为可识别的图片和 PDF 创建对应类型的 URL。SVG 只在 img 中显示，下载保留二进制类型。
+async function preview(blob: Blob, file: string): Promise<Preview> {
   const head = await blob.slice(0, textLimit).arrayBuffer();
   const magic = String.fromCharCode(...new Uint8Array(head).subarray(0, 12));
   const mime = magic.startsWith('%PDF-') ? 'application/pdf'
@@ -27,11 +27,19 @@ async function preview(blob: Blob): Promise<Preview> {
     try { text = new TextDecoder('utf-8', { fatal: true }).decode(head, { stream: truncated }); }
     catch { /* 非 UTF-8 文件仍可下载或引用 */ }
   }
-  return { url: URL.createObjectURL(blob.slice(0, blob.size, mime)), mime, text, truncated, size: blob.size };
+  // data: 不继承网页源。避免给项目 SVG 分配同源、可导航的 image/svg+xml Blob URL。
+  const svg = /\.svg$/i.test(file) && text && /<svg[\s>]/i.test(text)
+    ? await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(blob.slice(0, blob.size, 'image/svg+xml'));
+    }) : undefined;
+  return { svg, url: URL.createObjectURL(blob.slice(0, blob.size, mime)), mime, text, truncated, size: blob.size };
 }
 
 function Contents({ cwd, location, navigate, cite }: {
-  cwd: string; location: Location; navigate: (where: Location) => void; cite: (path: string) => void;
+  cwd: string; location: ProjectLocation; navigate: (where: ProjectLocation) => void; cite: (path: string) => void;
 }) {
   const { parts, offset, file } = location;
   const [listing, setListing] = useState<Listing>();
@@ -49,7 +57,7 @@ function Contents({ cwd, location, navigate, cite }: {
         const page = await response.json() as Listing;
         if (!controller.signal.aborted) setListing(page);
       } else {
-        const result = await preview(await response.blob());
+        const result = await preview(await response.blob(), file);
         if (controller.signal.aborted) return URL.revokeObjectURL(result.url);
         url = result.url;
         setData(result);
@@ -83,14 +91,14 @@ function Contents({ cwd, location, navigate, cite }: {
     </div>}
   </>;
   if (!file || !data) return <p role="status" className="p-6 text-center text-sm text-muted-foreground">正在读取…</p>;
+  const image = data.svg || (data.mime.startsWith('image/') ? data.url : '');
   return <>
-    <div className="min-h-0 flex-1 overflow-auto overscroll-contain bg-muted/30">
+    {image ? <ImagePreview src={image} label={file} /> : <div className="min-h-0 flex-1 overflow-auto overscroll-contain bg-muted/30">
       {data.mime === 'application/pdf' ? <iframe className="size-full" title={file} src={data.url} />
-        : data.mime.startsWith('image/') ? <img className="mx-auto size-full object-contain" src={data.url} alt={file} />
         : data.text !== undefined ? <pre className="whitespace-pre-wrap break-all p-4 text-[13px] leading-6 select-text">
-          {data.text || '空文件'}{data.truncated && '\n\n仅预览前 512 KB，下载可查看全文。'}
+          <FileText text={data.text || '空文件'} line={location.line} />{data.truncated && '\n\n仅预览前 512 KB，下载可查看全文。'}
         </pre> : <p className="p-6 text-center text-sm text-muted-foreground">此格式暂不支持预览，可下载后查看。</p>}
-    </div>
+    </div>}
     <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border p-3">
       <span className="mr-auto text-xs text-muted-foreground">{data.size < 1024 ? data.size + ' B' : Math.ceil(data.size / 1024) + ' KB'}</span>
       {data.mime === 'application/pdf' && <Button variant="outline" size="lg" asChild>
@@ -102,40 +110,125 @@ function Contents({ cwd, location, navigate, cite }: {
   </>;
 }
 
-export function ProjectFiles({ cwd, chatId }: { cwd: string; chatId: string }) {
+function ImagePreview({ src, label }: { src: string; label: string }) {
+  const [zoom, setZoom] = useState(1);
+  const [failed, setFailed] = useState(false);
+  if (failed) return <p role="alert" className="p-5 text-sm text-muted-foreground">无法显示此图片。</p>;
+  return <div className="relative min-h-0 flex-1 bg-muted/30">
+    <div className="size-full overflow-auto overscroll-contain">
+      <div className="p-3" style={{ width: 100 * zoom + '%', height: 100 * zoom + '%' }}>
+        <img src={src} alt={label} referrerPolicy="no-referrer" onError={() => setFailed(true)}
+          className="size-full object-contain" />
+      </div>
+    </div>
+    <div className="absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center rounded-xl border border-border bg-card/95 shadow-sm">
+      <Button variant="ghost" size="icon-lg" aria-label="缩小" disabled={zoom <= 1} onClick={() => setZoom(zoom - 0.5)}><Minus /></Button>
+      <Button variant="ghost" title="适应窗口" className="text-xs tabular-nums" onClick={() => setZoom(1)}>{zoom === 1 ? '适应窗口' : zoom * 100 + '%'}</Button>
+      <Button variant="ghost" size="icon-lg" aria-label="放大" disabled={zoom >= 5} onClick={() => setZoom(zoom + 0.5)}><Plus /></Button>
+    </div>
+  </div>;
+}
+
+function FileText({ text, line }: { text: string; line?: number }) {
+  if (!line || line > text.length) return text;
+  const lines = text.split('\n');
+  if (line > lines.length) return text;
+  return <>{lines.slice(0, line - 1).join('\n')}{line > 1 && '\n'}
+    <mark className="bg-amber/25 text-inherit" ref={el => { el?.scrollIntoView({ block: 'center' }); }}>{lines[line - 1] || ' '}</mark>
+    {line < lines.length && '\n'}{lines.slice(line).join('\n')}</>;
+}
+
+const close = () => setState({ previewPanel: null });
+const navigate = (location: ProjectLocation) => setState({ previewPanel: location });
+
+export function ProjectFiles() {
   const shared = useStore(s => !!s.boot?.sharedProject);
-  const [open, setOpen] = useState(false);
-  const [location, navigate] = useState(root);
+  const open = useStore(s => !!s.previewPanel);
+  return <button type="button" title="项目文件" aria-label="项目文件" aria-expanded={open}
+    onClick={() => navigate(root)}
+    className="inline-flex h-10 min-w-10 items-center justify-center gap-1 rounded-lg text-xs text-muted-foreground hover:bg-accent hover:text-foreground aria-expanded:text-primary lg:px-2">
+    <Files size={17} /><span className={shared ? '' : 'hidden lg:inline'}>文件</span>
+  </button>;
+}
+
+function PanelContents({ target, cwd, chatId }: { target: PreviewTarget; cwd: string; chatId: string }) {
   const [revision, refresh] = useState(0);
-  const { parts, file, offset } = location;
+  const location = 'parts' in target ? target : null;
+  const { parts, file, offset } = location ?? root;
   const path = [cwd.split(/[\\/]/).filter(Boolean).at(-1), ...parts].join(' / ');
+  const title = 'src' in target ? target.label : 'error' in target ? '文件预览' : file || '项目文件';
   const cite = (relative: string) => {
     useStore.setState(s => {
       const old = s.drafts[chatId] || '';
       const draft = (old ? old + '\n' : '') + '项目文件 ' + JSON.stringify(relative) + ' ';
       return { drafts: { ...s.drafts, [chatId]: draft }, draftRevs: { ...s.draftRevs, [chatId]: (s.draftRevs[chatId] || 0) + 1 } };
     });
-    setOpen(false);
+    close();
     setHint('文件路径已加入草稿，发送后 CLI 可按路径读取。');
   };
-  return <Dialog open={open} onOpenChange={value => { if (value) navigate(root); setOpen(value); }}>
-    <DialogTrigger asChild>
-      <button type="button" title="项目文件" aria-label="项目文件"
-        className="inline-flex h-10 min-w-10 items-center justify-center gap-1 rounded-lg text-xs text-muted-foreground hover:bg-accent hover:text-foreground lg:px-2">
-        <Files size={17} /><span className={shared ? '' : 'hidden lg:inline'}>文件</span>
-      </button>
-    </DialogTrigger>
-    <DialogContent className="project-files flex h-[min(86dvh,48rem)] flex-col gap-0 overflow-hidden rounded-2xl border-border p-0 sm:max-w-3xl">
-      <div className="flex items-center gap-2 border-b border-border py-2 pl-3 pr-12">
-        {(file || parts.length > 0) && <Button variant="ghost" size="icon-lg" aria-label="返回上级目录"
-          onClick={() => navigate(file ? { parts, offset } : { parts: parts.slice(0, -1), offset: 0 })}><ArrowLeft /></Button>}
-        <div className="min-w-0 flex-1">
-          <DialogTitle className="truncate text-sm">{file || '项目文件'}</DialogTitle>
-          <DialogDescription dir="rtl" title={path} className="truncate text-left text-xs"><bdi>{path}</bdi></DialogDescription>
-        </div>
-        <Button variant="ghost" size="icon-lg" aria-label="刷新文件" onClick={() => refresh(n => n + 1)}><RefreshCw /></Button>
+  return <>
+    <div className="flex h-14 shrink-0 items-center gap-1 border-b border-border bg-card/60 px-2">
+      {(file || parts.length > 0) && <Button variant="ghost" size="icon-lg" aria-label="返回上级目录"
+        onClick={() => navigate(file ? { parts, offset } : { parts: parts.slice(0, -1), offset: 0 })}><ArrowLeft /></Button>}
+      <div className="min-w-0 flex-1 px-1">
+        <h2 title={title} className="truncate text-sm font-medium">{title}</h2>
+        {location && <div dir="rtl" title={path} className="truncate text-left text-xs text-muted-foreground"><bdi>{path}</bdi></div>}
       </div>
-      <Contents key={JSON.stringify([location, revision])} cwd={cwd} location={location} navigate={navigate} cite={cite} />
-    </DialogContent>
-  </Dialog>;
+      {location && <Button variant="ghost" size="icon-lg" aria-label="刷新文件" onClick={() => refresh(n => n + 1)}><RefreshCw /></Button>}
+      <Button variant="ghost" size="icon-lg" title="关闭预览 (Esc)" aria-label="关闭预览" onClick={close}><X /></Button>
+    </div>
+    {'error' in target ? <p role="alert" className="p-6 text-center text-sm text-muted-foreground">{target.error}</p>
+      : 'src' in target ? <ImagePreview key={target.src} src={target.src} label={target.label} />
+      : <Contents key={JSON.stringify([target, revision])} cwd={cwd} location={target} navigate={navigate} cite={cite} />}
+  </>;
+}
+
+const splitView = window.matchMedia('(min-width: 42rem)');
+
+export function PreviewPanel() {
+  const target = useStore(s => s.previewPanel);
+  const cwd = useStore(s => s.boot?.sharedProject ? s.boot.defaultCwd : s.cwd);
+  const chatId = useStore(s => s.chatId);
+  const [split, setSplit] = useState(splitView.matches);
+  const [width, setWidth] = useState<number>();
+  const open = !!target;
+  useEffect(() => {
+    const resize = () => setSplit(splitView.matches);
+    splitView.addEventListener('change', resize);
+    const unsubscribe = useStore.subscribe((s, prev) => {
+      if (s.previewPanel && (s.chatId !== prev.chatId || s.cwd !== prev.cwd || s.loginRequired)) close();
+    });
+    return () => { splitView.removeEventListener('change', resize); unsubscribe(); };
+  }, []);
+  useEffect(() => {
+    if (!open || !split) return;
+    const esc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !e.isComposing && !e.defaultPrevented && !document.querySelector('[role=dialog],[role=menu],[role=listbox]')) close();
+    };
+    window.addEventListener('keydown', esc);
+    return () => window.removeEventListener('keydown', esc);
+  }, [open, split]);
+  if (!target) return null;
+  const label = 'src' in target ? '图片预览' : '文件预览';
+  const contents = <PanelContents target={target} cwd={cwd} chatId={chatId} />;
+  if (!split) return <Dialog.Root open onOpenChange={value => { if (!value) close(); }}>
+    <Dialog.Portal>
+      <Dialog.Overlay className="fixed inset-0 z-50 bg-black/50" />
+      <Dialog.Content data-slot="dialog-content" data-preview-panel aria-describedby={undefined}
+        className="preview-drawer fixed right-0 z-50 flex flex-col overflow-hidden border-l border-border bg-background shadow-xl motion-safe:animate-in motion-safe:slide-in-from-right">
+        <Dialog.Title className="sr-only">{label}</Dialog.Title>
+        {contents}
+      </Dialog.Content>
+    </Dialog.Portal>
+  </Dialog.Root>;
+  return <section aria-label={label} data-preview-panel className="preview-panel relative flex min-h-0 shrink-0 flex-col border-l border-border bg-background"
+    style={width ? { width } : undefined}>
+    <div className="absolute inset-y-0 -left-1 z-10 w-2 cursor-col-resize touch-none hover:bg-primary/30 active:bg-primary/40"
+      title="拖动调整预览宽度，双击复原" onDoubleClick={() => setWidth(undefined)}
+      onPointerDown={e => { e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); }}
+      onPointerMove={e => {
+        if (e.currentTarget.hasPointerCapture(e.pointerId)) setWidth(Math.max(1, window.innerWidth - e.clientX));
+      }} />
+    {contents}
+  </section>;
 }

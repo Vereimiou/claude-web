@@ -272,4 +272,42 @@ module.exports = async function providerChecks({ send, evaluate, click, typeIn, 
   assert.equal(await evaluate('document.querySelector("main textarea").value'), '请检查引用\n项目文件 "文章/论文.tex" ');
   assert.equal(await evaluate(state + '.sessionId'), null);
   console.log('✅ 手机浏览项目文件、预览纯文本、返回目录并引用相对路径，未自动发送');
+
+  // 使用真实磁盘的临时文件和 Windows / POSIX 文件 URI，无需向 CLI 再发一条消息。
+  const uri = require('node:url').pathToFileURL(require('node:path').join(project, '文章', '论文.tex')).href;
+  const content = '[论文](' + uri + '#L2) ![插图](./文章/图%201.svg) [越界](../private.md) '
+    + '[网站](https://example.org/) [无效](javascript:alert) [相对路径](文章/论文.tex)';
+  await evaluate('window.__cw.useStore.setState({messages:[{key:988,role:"assistant",blocks:[{type:"text",text:'
+    + JSON.stringify(content) + '}]}]});true');
+  const link = name => '[...document.querySelectorAll("main [data-file-link]")].find(b=>b.textContent==="' + name + '")';
+  const pane = find('[data-preview-panel]');
+  const closePane = find('[data-preview-panel] [aria-label="关闭预览"]');
+  await waitFor('!!' + link('论文'), '文件 URI 渲染为预览按钮');
+  assert.equal(await evaluate('document.querySelectorAll("main .md a").length'), 1);
+  assert.equal(await evaluate('document.querySelector("main .md a").href'), 'https://example.org/');
+  await click(link('论文'));
+  await waitFor(pane + '?.querySelector("mark")?.textContent === "定位第二行" && !' + pane + '.getAnimations().length', '手机定位文件行');
+  assert.ok(await evaluate(pane + '.getBoundingClientRect().right <= innerWidth + 1 && !!' + dialog));
+  await click(closePane);
+  await waitFor('!' + pane, '回到手机会话');
+  await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 860, deviceScaleFactor: 1, mobile: false });
+  await waitFor('innerWidth===1280 && !!document.querySelector("aside")', '桌面会话');
+  await click(link('相对路径'));
+  await waitFor(pane + '?.querySelector("pre")?.innerText.includes("手机文件预览")', '打开右侧预览');
+  assert.ok(await evaluate('!' + dialog + ' && document.querySelector("main").getBoundingClientRect().right <= '
+    + pane + '.getBoundingClientRect().left + 1 && ' + pane + '.getBoundingClientRect().right <= innerWidth + 1'));
+  await click(link('插图'));
+  await waitFor(pane + '?.querySelector("img")?.naturalWidth === 100', '分栏内切换到含空格的 SVG 路径');
+  assert.equal(await evaluate('!!window.injected || !!document.querySelector("[data-preview-panel] script")'), false);
+  await click(find('[aria-label=放大]'));
+  await waitFor(pane + '?.innerText.includes("150%")', '放大图片');
+  await click(link('越界'));
+  await waitFor(pane + '?.innerText.includes("项目以外")', '明确提示项目外的路径不可读');
+  assert.equal(await evaluate('document.querySelectorAll("[data-preview-panel]").length'), 1);
+  assert.equal(await evaluate('document.querySelector("main textarea").value'), '请检查引用\n项目文件 "文章/论文.tex" ');
+  await click(link('论文'));
+  await waitFor('!!' + pane + '?.querySelector("mark")', '恢复文件预览');
+  await evaluate('window.__cw.useStore.setState({chatId:"n:next-project"});true');
+  await waitFor('!' + pane, '会话切换后自动关闭旧预览');
+  console.log('✅ 点击会话文件链接按行预览，宽屏并排、手机抽屉、图片缩放和项目边界正常');
 };

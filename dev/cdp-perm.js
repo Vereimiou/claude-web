@@ -267,7 +267,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     fs.writeFileSync(path.join(config, 'desktop.json'), JSON.stringify({ name: '桌面示例项目', id: 'desktop',
       projectResources: { resources: [{ folderUri: require('node:url').pathToFileURL(roots[1]).href }] } }));
     fs.mkdirSync(path.join(roots[1], '文章'));
-    fs.writeFileSync(path.join(roots[1], '文章', '论文.tex'), '手机文件预览 <script>window.injected = true</script>');
+    fs.writeFileSync(path.join(roots[1], '文章', '论文.tex'), '手机文件预览 <script>window.injected = true</script>\n定位第二行');
+    fs.writeFileSync(path.join(roots[1], '文章', '图 1.svg'),
+      '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50"><script>window.injected=true</script><circle r="10"/></svg>');
     await require('./provider-browser-checks')({ send, evaluate, click, typeIn, waitFor: waitForJs, project: roots[1] });
     console.log('JS 异常:', jsErrors.length ? jsErrors : '无');
 

@@ -157,14 +157,23 @@ body {
   .session-filters [role="group"] button span { display: none; }
 }
 
-[data-slot="dialog-content"].project-files { padding: 0; }
-.project-files [data-slot="dialog-close"] {
-  display: grid;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  top: 8px;
-  right: 6px;
+.preview-panel {
+  width: var(--preview-width, min(48vw, 54rem));
+  min-width: 19rem;
+  max-width: calc(100vw - 22rem);
+}
+@media (width >= 64rem) {
+  .preview-panel {
+    width: var(--preview-width, min(50vw - 9rem, 62rem));
+    max-width: calc(100vw - 40rem);
+  }
+}
+[data-slot="dialog-content"].preview-drawer {
+  top: var(--view-top);
+  height: var(--view-height);
+  max-height: none;
+  width: min(96vw, 35rem);
+  padding: 0;
 }
 
 /* 输入框工具栏随聊天区域的可用宽度收紧。 */
@@ -278,6 +287,15 @@ body {
 .md hr { border: none; border-top: 1px solid var(--border); margin: 1em 0; }
 .md a { color: var(--primary); text-decoration: none; }
 .md a:hover { text-decoration: underline; }
+.md .message-file {
+  max-width: 100%;
+  text-align: left;
+  overflow-wrap: anywhere;
+  color: var(--primary);
+  cursor: pointer;
+  text-underline-offset: 3px;
+}
+.md .message-file:hover, .md .message-file:focus-visible { text-decoration: underline; }
 .md code {
   font-family: var(--font-mono);
   font-size: 0.86em;

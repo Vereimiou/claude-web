@@ -3,7 +3,8 @@
 import { memo, useEffect, useRef, useState } from 'react';
 import { LoaderCircle, RefreshCw, RotateCcw, X } from 'lucide-react';
 import { imageDataUrl } from '@/lib/image';
-import { setState, useStore } from '@/lib/store';
+import { useStore } from '@/lib/store';
+import { openImage } from '@/lib/preview';
 import { providerLabel } from '@/lib/providers';
 import { ProviderIcon } from '@/components/ProviderIcon';
 import { dismissIssue, ownsDraft, userMessage } from '@/lib/delivery';
@@ -54,7 +55,8 @@ const BlockView = memo(function BlockView({
       <img
         src={src}
         alt="图片"
-        onClick={() => setState({ previewImage: src })}
+        role="button" tabIndex={0} onClick={() => openImage(src)}
+        onKeyDown={e => { if (e.key === 'Enter') openImage(src); }}
         className="my-1.5 max-h-60 max-w-[min(100%,20rem)] rounded-lg border border-border/60 object-cover cursor-zoom-in hover:brightness-105 transition"
       />
     );
@@ -174,7 +176,8 @@ function UserBubble({ msg, issue }: { msg: Msg; issue?: SendIssue }) {
                   key={idx}
                   src={src}
                   alt={`图片 ${idx + 1}`}
-                  onClick={() => setState({ previewImage: src })}
+                  role="button" tabIndex={0} onClick={() => openImage(src)}
+                  onKeyDown={e => { if (e.key === 'Enter') openImage(src); }}
                   className="max-h-52 max-w-[min(100%,240px)] rounded-lg border border-border/60 object-cover cursor-zoom-in hover:brightness-105 transition"
                 />
               );
