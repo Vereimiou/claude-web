@@ -1,5 +1,5 @@
 'use strict';
-const { validNativeId, nativeId, appendWebRecords } = require('./transcripts');
+const { validNativeId, nativeId, appendWebRecords, resolveTranscript, continuationVersion } = require('./transcripts');
 const { createRpc } = require('./rpc');
 const { createTurn } = require('./agent-turn');
 const { codex } = require('./codex');
@@ -37,20 +37,24 @@ function createAgent({ chat, approvals, write, emit, fail, notice }) {
     }
   }
 
-  function save(error) {
+  function save(error, stopped) {
     const turn = ctx.turn;
     if (!turn) return;
     ctx.turn = null;
     const rows = turn.records(error);
+    if (stopped) rows.push({ type: 'system', subtype: 'turn-stopped', message: stopped });
     if (rows.length) appendWebRecords(chat.sessionId, chat.recordKey, rows);
   }
 
-  function finish(error) {
+  function finish(error, stopped) {
     if (closed || !ctx.turn) return;
     const modelUsage = ctx.turn.modelUsage();
-    save(error ? '出错了：' + error : '');
+    save(error ? '出错了：' + error : '', stopped);
+    const interruption = stopped ? {
+      reason: stopped, version: continuationVersion(resolveTranscript(chat.sessionId, chat.recordKey)),
+    } : undefined;
     ctx.stopping = false;
-    emit({ type: 'result', session_id: chat.sessionId, modelUsage, is_error: !!error, result: error || '' });
+    emit({ type: 'result', session_id: chat.sessionId, modelUsage, interruption, is_error: !!error, result: error || '' });
   }
 
   function interrupt() {

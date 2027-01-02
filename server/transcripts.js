@@ -5,7 +5,8 @@ const fs = require('fs');
 const path = require('path');
 const { StringDecoder } = require('node:string_decoder');
 const { createHash } = require('crypto');
-const { PROJECTS_DIR, DATA_DIR } = require('./config');
+const { PROJECTS_DIR, DATA_DIR, SHARE } = require('./config');
+const { annotateHistory } = require('./antigravity-status');
 const { broadcastSessionsChanged } = require('./channel');
 
 const scanCache = new Map(); // file -> { mtimeMs, size, ino, birthtimeMs, offset, baseMeta, meta }
@@ -415,6 +416,8 @@ function parseTranscriptDetail(lines, textMeta) {
         items.push({ role: 'system', text: '（上下文已压缩）' });
       } else if (o.subtype === 'error' && o.message) {
         items.push({ role: 'system', text: String(o.message), isError: true, ts });
+      } else if (o.subtype === 'turn-stopped' && typeof o.message === 'string') {
+        items.push({ role: 'system', interruption: { reason: o.message }, ts });
       }
     }
   }
@@ -476,10 +479,21 @@ function appendWebRecords(id, expectedKey, records) {
   } finally { fs.closeSync(fd); }
 }
 
-function readSession({ id, provider, file, recordKey }) {
+// 同一记录追加新消息后旧的继续按钮立即失效。替换文件、切换分支也不能复用。
+function continuationVersion(record) {
+  return record?.st ? record.recordKey + ':' + record.st.size : undefined;
+}
+
+function readSession(record) {
+  const { id, provider, file, recordKey } = record;
   let raw = '';
   try { raw = fs.readFileSync(file, 'utf8'); } catch { return null; }
   const detail = parseTranscriptDetail(raw.split(/\r?\n/));
+  if (provider === 'antigravity') {
+    annotateHistory(detail.items, !!SHARE);
+    const interruption = detail.items.at(-1)?.interruption;
+    if (interruption) interruption.version = continuationVersion(record);
+  }
   return {
     id, provider, recordKey,
     cwd: detail.cwd,
@@ -555,5 +569,5 @@ function watchTranscripts() {
 module.exports = {
   scanSessions, resolveTranscript, readSession, renameSession, deleteSessionFile, watchTranscripts,
   listTranscriptFiles, loadCustomTitles, readTextTranscript,
-  sessionProvider, nativeId, validNativeId, appendWebRecords,
+  sessionProvider, nativeId, validNativeId, appendWebRecords, continuationVersion,
 };

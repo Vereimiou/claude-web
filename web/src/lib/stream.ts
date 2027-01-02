@@ -341,6 +341,10 @@ function finishTurn(res: Record<string, unknown> | null) {
     const windowSize = Number(main?.contextWindow);
     setState({ contextWindow: Number.isFinite(windowSize) && windowSize > 0 ? windowSize : 0 });
     if (res.is_error) appendNotice('出错了：' + String(res.result || ''), true);
+    const interruption = res.interruption as Msg['interruption'];
+    if (typeof interruption?.reason === 'string' && getState().provider === 'antigravity') {
+      setState({ messages: [...getState().messages, { key: nextKey(), role: 'system', interruption }] });
+    }
   }
   persist();
   scheduleRefreshSessions();
@@ -548,6 +552,17 @@ export async function send(text: string, explicitImages?: ImageAttachment[]) {
   return submit(text, explicitImages ?? st.draftImages[st.chatId] ?? [], restored);
 }
 
+// 单独发出续接指令。绝不重放上次操作，也不取走已经输入的文字和图片。
+export async function continueTurn(version: string) {
+  const st = getState();
+  if (!version || st.provider !== 'antigravity' || !st.sessionId
+      || st.messages.at(-1)?.interruption?.version !== version
+      || st.sendIssues.some(m => m.continueFrom === version)) return;
+  const text = '请从中断处继续。先核对进度，避免重复执行已完成的操作。跳过被拒绝的步骤，在现有权限内完成其余工作并说明遗留问题。'
+    + (st.boot?.sharedProject ? '如需执行命令，请明确使用沙箱（BypassSandbox=false）。' : '');
+  return submit(text, [], undefined, version);
+}
+
 export async function retryMessage(key: number) {
   const st = getState();
   const item = st.sendIssues.find(m => m.key === key);
@@ -572,7 +587,7 @@ async function reconcile(item: Delivery) {
   }
 }
 
-async function submit(text: string, images: ImageAttachment[], retry?: SendIssue) {
+async function submit(text: string, images: ImageAttachment[], retry?: SendIssue, continueFrom = retry?.continueFrom) {
   const st = getState();
   const { chatId, cwd, sessionId } = st;
   if (st.pendingImages[chatId] || (!text.trim() && !images.length)) return;
@@ -597,15 +612,15 @@ async function submit(text: string, images: ImageAttachment[], retry?: SendIssue
   }
 
   // 只重用原文和图片。用户可以在重试前调整权限与模型，本次点击后固定配置。
-  const takeDraft = !retry || ownsDraft(retry, st);
+  const takeDraft = !continueFrom && (!retry || ownsDraft(retry, st));
   const draftRev = takeDraft ? (st.draftRevs[chatId] || 0) + 1 : undefined;
   const requestId = crypto.getRandomValues(new Uint32Array(4)).join('-');
   const deliveryEpoch = st.boot.deliveryEpoch;
   const item: Delivery = {
-    key: nextKey(), chatId, cwd, sessionId, text, images, requestId, deliveryEpoch, draftRev,
+    key: nextKey(), chatId, cwd, sessionId, text, images, requestId, deliveryEpoch, draftRev, continueFrom,
   };
   const body = JSON.stringify({
-    chatId, pageId, requestId, deliveryEpoch, cwd, text,
+    chatId, pageId, requestId, deliveryEpoch, cwd, text, continueFrom,
     provider: st.provider,
     recordKey: st.recordKey,
     images: images.length ? images.map(({ mediaType, data }) => ({ mediaType, data })) : undefined,
@@ -664,6 +679,15 @@ async function submit(text: string, images: ImageAttachment[], retry?: SendIssue
   } catch (e) {
     if (e instanceof ApiError && [400, 401, 403, 409, 413].includes(e.status)) {
       updateEpoch(item, e.deliveryEpoch);
+      if (continueFrom && e.status === 409) {
+        release();
+        if (getState().chatId === chatId) {
+          setState({ messages: getState().messages.filter(m => m.key !== item.key) });
+          setHint(e.message, true);
+          void reloadOpenSession(true);
+        }
+        return;
+      }
       rejectDelivery(item, e.message);
     } else {
       // 请求超时、响应丢失和网关错误都可能发生在服务端受理之后。

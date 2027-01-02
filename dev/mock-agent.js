@@ -97,6 +97,19 @@ function prompt(id, input) {
       options: [{ optionId: 'always', kind: 'allow_always' }, { optionId: 'yes', kind: 'allow_once' },
         { optionId: 'no', kind: 'reject_once' }] } });
   }
+  if (acp && text === '模拟权限中断') {
+    update({ sessionUpdate: 'tool_call_update', toolCallId: 'tool', name: 'run_command', kind: 'execute',
+      rawInput: { CommandLine: 'ssh example.invalid', BypassSandbox: false }, status: 'completed',
+      rawOutput: { output: 'ssh: Could not resolve hostname example.invalid', exit_code: 1 } });
+    const input = { CommandLine: 'ssh example.invalid', BypassSandbox: true };
+    const toolCall = { toolCallId: 'extra', name: 'run_command', kind: 'execute', rawInput: input, args: input };
+    update({ sessionUpdate: 'tool_call', ...toolCall });
+    return send({ id: 'permission', method: 'session/request_permission',
+      params: { sessionId: sid, toolCall, options: [
+        { optionId: 'yes', kind: 'allow_once' }, { optionId: 'no', kind: 'reject_once' },
+      ] } });
+  }
+  if (acp && text === '模拟取消') return respond(promptId, { stopReason: 'cancelled' });
   if (text === '等待审批' || text === '等待停止' || dirs) {
     send(acp ? {
       id: 'permission', method: 'session/request_permission',
@@ -118,6 +131,10 @@ createInterface({ input: process.stdin }).on('line', line => {
   const { id, method, params: p, result } = frame;
   if (!method) {
     if (text.startsWith('共享审批')) return finish(result.outcome.optionId || 'cancelled');
+    if (text === '模拟权限中断') {
+      update({ sessionUpdate: 'tool_call_update', toolCallId: 'extra', status: 'failed', rawOutput: 'permission check failed' });
+      return respond(promptId, { stopReason: 'cancelled' });
+    }
     if (text === '等待审批' || text.startsWith('目录审批')) finish(result.decision || result.outcome.optionId);
     return;
   }

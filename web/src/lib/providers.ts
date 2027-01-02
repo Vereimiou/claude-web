@@ -16,7 +16,7 @@ export function effortLabel(id: string) {
 
 export function permissionLabel(provider: Provider, mode: string, detail = false) {
   if (mode === 'manual') return detail ? '人工审批（由 CLI 请求确认）' : '人工审批';
-  if (mode === 'projectFull') return detail ? '完全权限（项目内读写，自动执行沙箱命令）' : '完全权限';
+  if (mode === 'projectFull') return detail ? '项目完全权限（项目内读写，自动执行沙箱命令）' : '项目完全权限';
   if (mode === 'bypassPermissions') return detail ? '完全权限（主机读写和执行免审批）' : '完全权限';
   if (mode === 'default') return detail ? '默认（受限，大部分工具被拒）' : '默认（受限）';
   if (mode === 'acceptEdits') {

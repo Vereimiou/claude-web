@@ -13,7 +13,7 @@ const { shutdownHelpers } = require('./cli-helpers');
 const { providers, buildEnv, command } = require('./providers');
 const { createAgent } = require('./agent');
 const { observeClaudeQuota } = require('./quota');
-const { sessionProvider, resolveTranscript } = require('./transcripts');
+const { sessionProvider, resolveTranscript, continuationVersion } = require('./transcripts');
 const { copyArgs } = require('./desktop-agy');
 
 function log(...args) { console.log('[claude-web]', ...args); }
@@ -651,6 +651,10 @@ function submitMessage(chat, req) {
     if (record.error) return { ok: false, reason: record.error };
     if (chat.recordKey && record.recordKey !== chat.recordKey) return { ok: false, reason: '会话记录已变更，请重新打开。' };
     if (record.cwd !== req.cwd) return { ok: false, reason: '工作目录已变化，请从历史列表重新打开。' };
+  }
+  if (req.continueFrom !== undefined && (req.provider !== 'antigravity' || !record
+      || req.continueFrom !== continuationVersion(record))) {
+    return { ok: false, reason: '会话已有更新，请查看最新消息。本次继续未执行。' };
   }
 
   // —— 通过准入，以下才允许变更 chat ——

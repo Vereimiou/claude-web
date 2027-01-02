@@ -98,6 +98,7 @@ export interface Delivery {
   text: string;
   images: ImageAttachment[];
   draftRev?: number; // 仅当这次发送实际取走过输入框里的草稿时才有值
+  continueFrom?: string; // 手动继续时绑定上次停止的记录版本
 }
 
 export interface SendIssue extends Delivery {
@@ -127,6 +128,7 @@ export interface Msg {
   blocks?: Block[]; // user/assistant
   text?: string; // system 通知
   isError?: boolean; // system 错误通知
+  interruption?: { reason: string; version?: string };
   issue?: SendIssue; // 渲染时附加，不能混入服务端历史
   ts?: string | null;
   model?: string;

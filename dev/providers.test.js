@@ -350,6 +350,64 @@ test('共享项目完全权限只对沙箱内的命令单次放行，切回人�
   assert.ok(!log().some(l => l.method === 'session/set_mode' && l.params.modeId === 'auto'));
 });
 
+test('旧版 Antigravity 记录对齐退出码与权限结果，成功恢复后不再显示中断', () => {
+  const { annotateHistory } = require('../server/antigravity-status');
+  const shell = { type: 'tool_use', name: 'run_command', result: JSON.stringify({ exit_code: 1,
+    output: 'ssh: Could not resolve hostname example.invalid' }), isError: false };
+  const denied = { type: 'tool_use', name: 'run_command', input: { CommandLine: 'echo test', BypassSandbox: true },
+    result: 'permission check failed for unsandboxed command', isError: true };
+  const answer = { type: 'text', text: '已完成剩余工作' };
+  const items = [
+    { role: 'assistant', blocks: [shell, denied] },
+    { role: 'assistant', blocks: [{ ...denied, input: { CommandLine: 'echo test' } }] },
+    { role: 'assistant', blocks: [denied, answer] },
+    { role: 'assistant', blocks: [{ ...shell, result: '{"exit_code":0}', isError: false }] },
+  ];
+  annotateHistory(items, true);
+  assert.equal(shell.isError, true);
+  assert.match(items[0].interruption.reason, /SSH 无法解析主机名.*沙箱外/);
+  assert.match(items[1].interruption.reason, /未明确声明/);
+  assert.equal(items[2].interruption, undefined);
+  assert.equal(items[3].blocks[0].isError, false);
+  assert.equal(items.length, 4);
+});
+
+test('共享项目拒绝后只报告原因，不自动重发，跨页面手动继续只接受一次', async t => {
+  const { api, cwd, log, stream } = await start(t, {}, 'projectFull');
+  const q = { provider: 'antigravity', cwd, chatId: 'n:interrupted', permissionMode: 'projectFull' };
+  const live = await stream(q.chatId);
+  const calls = () => log().filter(r => r.method === 'session/prompt');
+  await api('chat', { ...q, text: '模拟权限中断' });
+  const { session_id: id, interruption } = (await live.wait(m => m.d?.type === 'result')).d;
+  assert.match(interruption.reason, /SSH 无法解析主机名.*沙箱外/);
+  assert.ok(interruption.version);
+  assert.equal(log().find(l => l.id === 'permission').result.outcome.optionId, 'no');
+  const load = () => api('session?id=' + encodeURIComponent(id));
+  const record = await load();
+  assert.deepEqual(record.items.at(-1).interruption, interruption);
+  assert.equal(record.items.at(-2).blocks.find(b => b.name === 'run_command').isError, true);
+  assert.equal(calls().length, 1);
+  const next = { ...q, chatId: 's:' + id, sessionId: id, recordKey: record.recordKey, text: '核对后继续',
+    continueFrom: interruption.version };
+  live.frames.length = 0;
+  await api('chat', next);
+  const done = await live.wait(m => m.d?.type === 'result');
+  assert.equal(done.d.interruption, undefined);
+  await api('chat', next, 409);
+  assert.equal(calls().length, 2);
+  assert.equal(calls()[1].params.prompt[0].text, next.text);
+  const updated = await load();
+  assert.equal(updated.items.at(-1).blocks.at(-1).text, '收到：核对后继续');
+  assert.equal(updated.items.find(m => m.interruption).interruption.version, undefined);
+  assert.equal(updated.items.filter(m => m.interruption).length, 1);
+  live.frames.length = 0;
+  await api('chat', { ...q, text: '模拟取消' });
+  const cancelled = (await live.wait(m => m.d?.type === 'result')).d;
+  assert.equal(cancelled.interruption.reason, 'Antigravity 取消了本轮。');
+  assert.notEqual(cancelled.interruption.version, interruption.version);
+  assert.equal(calls().length, 3);
+});
+
 test('终端会话按项目导入，导入本身不会发送消息，重开不会覆盖已有记录', { timeout: 30000 }, async t => {
   const { api, cwd, stream, log } = await start(t);
   await api('cli/sessions', { provider: 'claude', cwd }, 400);

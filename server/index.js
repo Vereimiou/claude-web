@@ -527,6 +527,7 @@ app.post('/api/chat', async (req, res) => {
 
   const msg = {
     provider,
+    continueFrom: body.continueFrom,
     recordKey: typeof body.recordKey === 'string' ? body.recordKey : '',
     text,
     pageId: typeof body.pageId === 'string' ? body.pageId : '',

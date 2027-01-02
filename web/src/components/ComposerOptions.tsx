@@ -124,7 +124,7 @@ export function ComposerOptions() {
             ))}
           </SelectGroup>
           {modes.includes('projectFull') && <p className="max-w-56 border-t px-3 py-2 text-xs leading-5 text-muted-foreground">
-            完全权限允许读写项目并自动执行沙箱内的命令，无法关闭沙箱。
+            项目完全权限允许读写项目并自动执行明确标记为沙箱内的命令。沙箱外的请求会被拒绝，并可能中断本轮。
           </p>}
         </SelectContent>
       </Select>

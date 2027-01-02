@@ -1,14 +1,14 @@
 /* 单条消息渲染：用户气泡 / 助手块序列 / 系统通知。
  * live 表示这是正在进行的流式回合（工具卡片显示「执行中…」而非「已完成」）。 */
 import { memo, useEffect, useRef, useState } from 'react';
-import { LoaderCircle, RefreshCw, RotateCcw, X } from 'lucide-react';
+import { CirclePause, LoaderCircle, Play, RefreshCw, RotateCcw, X } from 'lucide-react';
 import { imageDataUrl } from '@/lib/image';
 import { useStore } from '@/lib/store';
 import { openImage } from '@/lib/preview';
 import { providerLabel } from '@/lib/providers';
 import { ProviderIcon } from '@/components/ProviderIcon';
 import { dismissIssue, ownsDraft, userMessage } from '@/lib/delivery';
-import { retryMessage } from '@/lib/stream';
+import { continueTurn, retryMessage } from '@/lib/stream';
 import type { Block, Msg, SendIssue } from '@/lib/types';
 import { Markdown } from './Markdown';
 import { ThinkingBlock } from './ThinkingBlock';
@@ -128,9 +128,31 @@ function AssistantHeader({ live }: { live: boolean }) {
   );
 }
 
+function StoppedTurn({ reason, version }: NonNullable<Msg['interruption']>) {
+  const latest = useStore(s => version && s.messages.at(-1)?.interruption?.version === version
+    && !s.sendIssues.some(issue => issue.continueFrom === version));
+  const busy = useStore(s => s.status === 'running' || s.status === 'starting' || !!s.pendingImages[s.chatId]);
+  return <div role="status" data-turn-stopped
+    className="my-2 flex items-center gap-2 rounded-xl border border-amber/35 bg-amber/5 px-3 py-2.5">
+    <CirclePause size={17} className="shrink-0 text-amber" />
+    <div className="min-w-0 flex-1 text-[13px] leading-5">
+      <div className="font-medium">本轮已停止</div>
+      <div className="wrap-anywhere text-muted-foreground">{reason}</div>
+    </div>
+    {latest && version && <button type="button" disabled={busy}
+      title="核对进度并继续可执行的步骤，跳过被拒绝的操作" onClick={() => void continueTurn(version)}
+      className="inline-flex min-h-9 max-md:min-h-11 shrink-0 items-center gap-1.5 rounded-lg bg-primary px-3 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50">
+      <Play size={14} />继续
+    </button>}
+  </div>;
+}
+
 export const MessageItem = memo(function MessageItem({ msg, live }: { msg: Msg; live: boolean }) {
   if (msg.issue) return <IssueMessage issue={msg.issue} noticeOnly={msg.role === 'system'} />;
   if (msg.role === 'system') {
+    if (msg.interruption) return <div className="mx-auto max-w-[900px] px-4 md:px-6">
+      <StoppedTurn {...msg.interruption} />
+    </div>;
     return (
       <div className={cn('mx-auto max-w-[900px] px-4 md:px-6 py-1 text-center text-xs wrap-anywhere', msg.isError ? 'text-destructive' : 'text-muted-foreground')}>
         {msg.text}
@@ -152,6 +174,7 @@ export const MessageItem = memo(function MessageItem({ msg, live }: { msg: Msg; 
           <CopyButton label="复制回复" caption="复制回复" text={() => messageText(blocks)} />
         </div>
       )}
+      {msg.interruption && <StoppedTurn {...msg.interruption} />}
     </div>
   );
 });

@@ -13,7 +13,7 @@ import { CopyButton } from './CopyButton';
 type ToolBlock = Extract<Block, { type: 'tool_use' }>;
 
 /* 摘要键优先级：取第一个非空字符串做一行摘要（与旧版一致） */
-const SUMMARY_KEYS = ['command', 'file_path', 'path', 'pattern', 'url', 'description', 'query', 'prompt'];
+const SUMMARY_KEYS = ['command', 'CommandLine', 'file_path', 'path', 'Path', 'pattern', 'url', 'description', 'query', 'prompt'];
 
 function summary(input: unknown): string {
   if (input == null) return '';
@@ -115,9 +115,10 @@ export function ToolCard({ block, pending }: { block: ToolBlock; pending: boolea
   const waiting = useStore(s => !!block.id && s.approvals.some(a => a.toolUseId === block.id));
 
   const hasResult = block.result !== undefined;
-  const state = block.isError ? 'err' : hasResult ? 'done' : waiting ? 'waiting' : pending ? 'running' : 'done';
+  const state = block.isError ? 'err' : hasResult ? 'done' : waiting ? 'waiting' : pending ? 'running' : 'unknown';
   const stateLabel =
-    state === 'err' ? '✕ 失败' : state === 'done' ? '✓ 完成' : state === 'waiting' ? '等待审批' : '执行中…';
+    state === 'err' ? '✕ 失败' : state === 'done' ? '✓ 完成' : state === 'waiting' ? '等待审批'
+      : state === 'unknown' ? '无结果' : '执行中…';
 
   const command = block.name === 'Bash' && block.input && typeof block.input === 'object'
     && 'command' in block.input && typeof block.input.command === 'string' ? block.input.command : '';
@@ -154,7 +155,7 @@ export function ToolCard({ block, pending }: { block: ToolBlock; pending: boolea
           <span className={cn(
             'text-xs shrink-0',
             state === 'done' && 'text-green',
-            state === 'waiting' && 'text-amber',
+            (state === 'waiting' || state === 'unknown') && 'text-amber',
             state === 'err' && 'text-destructive',
             state === 'running' && 'text-muted-foreground animate-pulse',
           )}>

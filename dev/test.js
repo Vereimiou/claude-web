@@ -317,14 +317,16 @@ async function main() {
         return fs.readSync(fd, buf, offset, length, position);
       },
     };
-    const trSrc = fs.readFileSync(path.join(ROOT, 'server/transcripts.js'), 'utf8');
+    const trFile = path.join(ROOT, 'server/transcripts.js');
+    const trSrc = fs.readFileSync(trFile, 'utf8');
+    const fromServer = require('node:module').createRequire(trFile);
     const trCtx = {
       module: { exports: {} }, Buffer,
       require: (name) => {
         if (name === 'fs') return spyFs;
         if (name === './config') return { PROJECTS_DIR: projRoot };
         if (name === './channel') return { broadcastSessionsChanged() {} };
-        return require(name);
+        return fromServer(name);
       },
     };
     vm.runInNewContext(trSrc + '\nmodule.exports._cache = scanCache;', trCtx);

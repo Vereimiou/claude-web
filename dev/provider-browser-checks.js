@@ -172,6 +172,24 @@ module.exports = async function providerChecks({ send, evaluate, click, typeIn, 
   assert.equal(await evaluate(state + '.sessionId'), agyId);
   assert.equal(await evaluate(state + '.activeEffort'), 'low');
   console.log('✅ 手机和桌面可选模型和思考强度，按模型限制档位，刷新保留选择，下一轮在原会话生效');
+  const resume = find('[data-turn-stopped] button');
+  await evaluate("window.__cw.send('模拟取消')");
+  await waitFor(idle + ' && !!' + resume, '停止原因及手动继续入口');
+  const stoppedCount = await evaluate(state + '.messages.length');
+  const stoppedAt = await evaluate('performance.timeOrigin');
+  await send('Page.reload');
+  await waitFor(() => evaluate('performance.timeOrigin !== ' + stoppedAt + ' && !!' + resume
+    + ' && ' + state + '.messages.length === ' + stoppedCount).catch(() => false), '重载后保留停止原因，未自动发送');
+  await typeIn('main textarea', '暂存，不要发出');
+  await click(resume);
+  await waitFor(idle + ' && ' + state + '.messages.at(-1)?.blocks?.at(-1)?.text.startsWith("收到：请从中断处继续")',
+    '点击后才接续当前会话');
+  assert.equal(await evaluate(state + '.messages.length'), stoppedCount + 2);
+  assert.equal(await evaluate(state + '.sessionId'), agyId);
+  assert.equal(await evaluate('document.querySelector("main textarea").value'), '暂存，不要发出');
+  assert.equal(await evaluate('!!' + resume), false);
+  await typeIn('main textarea', '');
+  console.log('✅ 中断原因在刷新后可见，手动续接不重复发出任务，保留输入框草稿');
   const row = find('[data-session-id="' + id + '"] button[title="手机 Codex"]');
   await waitFor(row + '?.innerText.includes("Codex")', '侧栏的 CLI 名称');
   assert.ok(await evaluate(row + '.querySelector(\'[data-provider-icon="codex"]\')?.naturalWidth > 0'));
